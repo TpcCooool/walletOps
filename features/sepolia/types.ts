@@ -1,0 +1,41 @@
+export type NetworkSnapshot = {
+  chainId: number;
+  blockNumber: string;
+  gasPriceWei: string;
+  gasPriceGwei: string;
+  explorerUrl: string;
+  rpcHost: string;
+};
+
+export type WalletSnapshot = {
+  address: string;
+  balanceWei: string;
+  balanceEth: string;
+  transactionCount: number;
+  explorerUrl: string;
+};
+
+export type ContractSnapshot = {
+  address: string;
+  chainId: number;
+  network: string;
+  balanceWei: string;
+  balanceEth: string;
+  bytecodeSize: number;
+  hasBytecode: boolean;
+  transactionCount: number;
+  explorerUrl: string;
+};
+
+export type EventLog = {
+  address: string;
+  blockHash: string | null;
+  blockNumber: string | null;
+  data: string;
+  logIndex: string | null;
+  removed: boolean;
+  topics: string[];
+  transactionHash: string | null;
+  transactionIndex: string | null;
+  explorerUrl: string | null;
+};
