@@ -9,8 +9,15 @@ import {
   type Hex,
 } from "viem";
 import { sepolia } from "viem/chains";
+import { ProxyAgent, fetch as undiciFetch } from "undici";
 
 const fallbackRpcUrl = sepolia.rpcUrls.default.http[0];
+const maxWalletTransactions = 10;
+const defaultEtherscanApiUrl = "https://api.etherscan.io/v2/api";
+const etherscanProxyUrl = process.env.ETHERSCAN_PROXY_URL?.trim();
+const etherscanProxyAgent = etherscanProxyUrl
+  ? new ProxyAgent(etherscanProxyUrl)
+  : undefined;
 
 export const sepoliaConfig = {
   chainId: sepolia.id,
@@ -23,6 +30,37 @@ export const sepoliaConfig = {
   explorerUrl: sepolia.blockExplorers.default.url,
   faucetUrl: "https://www.alchemy.com/faucets/ethereum-sepolia",
 } as const;
+
+type EtherscanTransaction = {
+  blockNumber: string;
+  timeStamp: string;
+  hash: string;
+  from: string;
+  to: string;
+  value: string;
+  gasUsed: string;
+  gasPrice: string;
+  functionName?: string;
+  methodId?: string;
+  input?: string;
+};
+
+type EtherscanResponse =
+  | {
+      status: "1";
+      message: string;
+      result: EtherscanTransaction[];
+    }
+  | {
+      status: "0";
+      message: string;
+      result: string | EtherscanTransaction[];
+    };
+
+type FetchResponse = {
+  ok: boolean;
+  json(): Promise<unknown>;
+};
 
 export const sepoliaClient = createPublicClient({
   chain: sepolia,
@@ -70,6 +108,104 @@ export async function getSepoliaWalletSnapshot(addressValue: string) {
   };
 }
 
+function getTransactionMethod(transaction: EtherscanTransaction) {
+  if (transaction.functionName) {
+    return transaction.functionName.split("(")[0] || transaction.functionName;
+  }
+
+  if (transaction.methodId && transaction.methodId !== "0x") {
+    return transaction.methodId;
+  }
+
+  return !transaction.input || transaction.input === "0x" ? "Transfer" : "Call";
+}
+
+export async function getSepoliaWalletTransactions(addressValue: string) {
+  const address = assertAddress(addressValue);
+  const apiKey = process.env.ETHERSCAN_API_KEY?.trim();
+  const etherscanApiUrl =
+    process.env.ETHERSCAN_API_URL?.trim() ?? defaultEtherscanApiUrl;
+
+  if (!apiKey) {
+    throw new Error(
+      "ETHERSCAN_API_KEY is required to show wallet transaction history.",
+    );
+  }
+
+  const params = new URLSearchParams({
+    chainid: sepolia.id.toString(),
+    module: "account",
+    action: "txlist",
+    address,
+    startblock: "0",
+    endblock: "99999999",
+    page: "1",
+    offset: maxWalletTransactions.toString(),
+    sort: "desc",
+    apikey: apiKey,
+  });
+  let response: FetchResponse;
+  const url = `${etherscanApiUrl}?${params}`;
+
+  try {
+    response = etherscanProxyAgent
+      ? await undiciFetch(url, {
+          dispatcher: etherscanProxyAgent,
+        })
+      : await fetch(url, {
+          cache: "no-store",
+        });
+  } catch {
+    throw new Error(
+      "Unable to reach Etherscan API. Check your network, ETHERSCAN_PROXY_URL, or ETHERSCAN_API_URL.",
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error("Unable to load wallet transactions from Etherscan.");
+  }
+
+  const payload = (await response.json()) as EtherscanResponse;
+
+  if (payload.status === "0") {
+    if (payload.message === "No transactions found") {
+      return {
+        address,
+        explorerUrl: `${sepoliaConfig.explorerUrl}/address/${address}`,
+        transactions: [],
+        source: "etherscan" as const,
+      };
+    }
+
+    throw new Error(
+      typeof payload.result === "string"
+        ? payload.result
+        : "Unable to load wallet transactions from Etherscan.",
+    );
+  }
+
+  return {
+    address,
+    explorerUrl: `${sepoliaConfig.explorerUrl}/address/${address}`,
+    transactions: payload.result.map((transaction) => {
+      const feeWei = BigInt(transaction.gasUsed) * BigInt(transaction.gasPrice);
+
+      return {
+        hash: transaction.hash,
+        blockNumber: transaction.blockNumber,
+        timestamp: transaction.timeStamp,
+        from: getAddress(transaction.from),
+        to: transaction.to ? getAddress(transaction.to) : "",
+        valueEth: formatEther(BigInt(transaction.value)),
+        transactionFeeEth: formatEther(feeWei),
+        method: getTransactionMethod(transaction),
+        explorerUrl: `${sepoliaConfig.explorerUrl}/tx/${transaction.hash}`,
+      };
+    }),
+    source: "etherscan" as const,
+  };
+}
+
 export async function getSepoliaContractSnapshot(addressValue: string) {
   const address = assertAddress(addressValue);
   const [balance, bytecode, transactionCount] = await Promise.all([
@@ -97,11 +233,11 @@ export async function getSepoliaLogs({
   fromBlock,
   toBlock,
 }: {
-  address?: string;
+  address: string;
   fromBlock: bigint;
   toBlock: bigint;
 }) {
-  const address = addressValue ? assertAddress(addressValue) : undefined;
+  const address = assertAddress(addressValue);
   const logs = await sepoliaClient.getLogs({
     address,
     fromBlock,

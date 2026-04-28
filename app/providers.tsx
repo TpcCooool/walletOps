@@ -3,26 +3,31 @@
 import "@rainbow-me/rainbowkit/styles.css";
 
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
+import { injectedWallet } from "@rainbow-me/rainbowkit/wallets";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { WagmiProvider } from "wagmi";
-import {
-  arbitrum,
-  arbitrumSepolia,
-  base,
-  baseSepolia,
-  mainnet,
-  optimism,
-  optimismSepolia,
-  polygon,
-  polygonAmoy,
-  sepolia,
-} from "wagmi/chains";
+import { WagmiProvider, http } from "wagmi";
+import { sepolia } from "wagmi/chains";
 import { useIsClient } from "@/hooks/use-is-client";
+
+const walletConnectProjectId =
+  process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim();
+const sepoliaRpcUrl = process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL?.trim();
+const walletChains = [sepolia] as const;
 
 export function Providers({ children }: Readonly<{ children: React.ReactNode }>) {
   const isClient = useIsClient();
-  const [queryClient] = useState(() => new QueryClient());
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+            staleTime: 30_000,
+          },
+        },
+      }),
+  );
   const config = useMemo(() => {
     if (!isClient) {
       return null;
@@ -30,20 +35,19 @@ export function Providers({ children }: Readonly<{ children: React.ReactNode }>)
 
     return getDefaultConfig({
       appName: "Web3 Contract Dashboard",
-      projectId:
-        process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "demo-project-id",
-      chains: [
-        mainnet,
-        polygon,
-        optimism,
-        arbitrum,
-        base,
-        sepolia,
-        polygonAmoy,
-        optimismSepolia,
-        arbitrumSepolia,
-        baseSepolia,
-      ],
+      projectId: walletConnectProjectId ?? "walletconnect-disabled",
+      chains: walletChains,
+      transports: {
+        [sepolia.id]: http(sepoliaRpcUrl),
+      },
+      wallets: walletConnectProjectId
+        ? undefined
+        : [
+            {
+              groupName: "Installed",
+              wallets: [injectedWallet],
+            },
+          ],
       ssr: true,
     });
   }, [isClient]);

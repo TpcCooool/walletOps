@@ -3,6 +3,7 @@ import type {
   EventLog,
   NetworkSnapshot,
   WalletSnapshot,
+  WalletTransactionsSnapshot,
 } from "@/features/sepolia/types";
 
 async function getJson<T extends object>(url: string): Promise<T> {
@@ -26,6 +27,12 @@ export function getNetworkSnapshot() {
 
 export function getWalletSnapshot(address: string) {
   return getJson<WalletSnapshot>(`/api/sepolia/wallet/${address}`);
+}
+
+export function getWalletTransactions(address: string) {
+  return getJson<WalletTransactionsSnapshot>(
+    `/api/sepolia/wallet/${address}/transactions`,
+  );
 }
 
 export function getContractSnapshot(address: string) {

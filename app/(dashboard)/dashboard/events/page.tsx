@@ -7,7 +7,7 @@ export default function EventsPage() {
       <PageHeader
         eyebrow="Events"
         title="Sepolia Event Logs"
-        description="Query real Sepolia logs by contract address and block range. Large ranges are limited to protect the RPC provider."
+        description="Query real Sepolia logs by contract address and block range. Broad all-contract scans are blocked to protect the RPC provider."
       />
       <EventLogSearch />
     </div>

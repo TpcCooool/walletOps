@@ -1,14 +1,42 @@
 import { getSepoliaLogs, sepoliaClient } from "@/lib/sepolia";
+import { corsJson, corsPreflight } from "@/lib/api/cors";
 
 export const dynamic = "force-dynamic";
 
-const defaultBlockRange = BigInt(500);
-const maxBlockRange = BigInt(5000);
+const defaultBlockRange = BigInt(100);
+const maxBlockRange = BigInt(1000);
+
+function getRpcErrorMessage(error: unknown) {
+  const message =
+    error instanceof Error ? error.message : "Unable to load events";
+
+  if (message.includes("413") || message.includes("Request Too Large")) {
+    return "Log query is too broad for the RPC provider. Use a contract address and a smaller block range.";
+  }
+
+  return message;
+}
+
+export async function OPTIONS(request: Request) {
+  return corsPreflight(request);
+}
 
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const address = url.searchParams.get("address") ?? undefined;
+
+    if (!address) {
+      return corsJson(
+        request,
+        {
+          error:
+            "Contract address is required for Sepolia log queries. Broad all-contract log scans are too large for this RPC provider.",
+        },
+        { status: 400 },
+      );
+    }
+
     const latestBlock = await sepoliaClient.getBlockNumber();
     const requestedFromBlock = url.searchParams.get("fromBlock");
     const requestedToBlock = url.searchParams.get("toBlock");
@@ -20,22 +48,24 @@ export async function GET(request: Request) {
         : BigInt(0);
 
     if (toBlock < fromBlock) {
-      return Response.json(
+      return corsJson(
+        request,
         { error: "toBlock must be greater than or equal to fromBlock" },
         { status: 400 },
       );
     }
 
     if (toBlock - fromBlock > maxBlockRange) {
-      return Response.json(
-        { error: "Block range is limited to 5000 blocks per request" },
+      return corsJson(
+        request,
+        { error: "Block range is limited to 1000 blocks per request" },
         { status: 400 },
       );
     }
 
     const logs = await getSepoliaLogs({ address, fromBlock, toBlock });
 
-    return Response.json({
+    return corsJson(request, {
       chainId: 11155111,
       fromBlock: fromBlock.toString(),
       toBlock: toBlock.toString(),
@@ -43,9 +73,10 @@ export async function GET(request: Request) {
       logs,
     });
   } catch (error) {
-    return Response.json(
+    return corsJson(
+      request,
       {
-        error: error instanceof Error ? error.message : "Unable to load events",
+        error: getRpcErrorMessage(error),
       },
       { status: 400 },
     );

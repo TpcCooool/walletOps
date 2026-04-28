@@ -19,9 +19,17 @@ export function EventLogSearch() {
     event.preventDefault();
     setError(undefined);
 
-    if (address && !isAddress(address)) {
+    const trimmedAddress = address.trim();
+
+    if (!trimmedAddress) {
       setLogs([]);
-      setError("Enter a valid Ethereum address, or leave it empty.");
+      setError("Enter a contract address before loading Sepolia logs.");
+      return;
+    }
+
+    if (!isAddress(trimmedAddress)) {
+      setLogs([]);
+      setError("Enter a valid Ethereum contract address.");
       return;
     }
 
@@ -29,7 +37,7 @@ export function EventLogSearch() {
 
     try {
       const result = await getEventLogs({
-        address: address || undefined,
+        address: trimmedAddress,
         fromBlock: fromBlock || undefined,
         toBlock: toBlock || undefined,
       });
@@ -56,7 +64,7 @@ export function EventLogSearch() {
         <input
           value={address}
           onChange={(event) => setAddress(event.target.value)}
-          placeholder="Contract address, optional"
+          placeholder="Contract address"
           className="min-h-11 rounded-md border border-black/10 bg-transparent px-3 font-mono text-sm outline-none transition focus:border-[#1d4ed8] dark:border-white/10 xl:col-span-2"
         />
         <input
@@ -90,7 +98,7 @@ export function EventLogSearch() {
       ) : null}
 
       {error ? (
-        <p className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-200">
+        <p className="break-words rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-200">
           {error}
         </p>
       ) : null}

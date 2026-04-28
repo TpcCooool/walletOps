@@ -1,4 +1,5 @@
 import { getSepoliaWalletSnapshot } from "@/lib/sepolia";
+import { corsJson, corsPreflight } from "@/lib/api/cors";
 
 export const dynamic = "force-dynamic";
 
@@ -8,13 +9,18 @@ type WalletRouteContext = {
   }>;
 };
 
-export async function GET(_request: Request, context: WalletRouteContext) {
+export async function OPTIONS(request: Request) {
+  return corsPreflight(request);
+}
+
+export async function GET(request: Request, context: WalletRouteContext) {
   try {
     const { address } = await context.params;
 
-    return Response.json(await getSepoliaWalletSnapshot(address));
+    return corsJson(request, await getSepoliaWalletSnapshot(address));
   } catch (error) {
-    return Response.json(
+    return corsJson(
+      request,
       {
         error: error instanceof Error ? error.message : "Unable to load wallet",
       },

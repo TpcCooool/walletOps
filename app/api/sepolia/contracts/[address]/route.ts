@@ -1,4 +1,5 @@
 import { getSepoliaContractSnapshot } from "@/lib/sepolia";
+import { corsJson, corsPreflight } from "@/lib/api/cors";
 
 export const dynamic = "force-dynamic";
 
@@ -8,13 +9,18 @@ type ContractRouteContext = {
   }>;
 };
 
-export async function GET(_request: Request, context: ContractRouteContext) {
+export async function OPTIONS(request: Request) {
+  return corsPreflight(request);
+}
+
+export async function GET(request: Request, context: ContractRouteContext) {
   try {
     const { address } = await context.params;
 
-    return Response.json(await getSepoliaContractSnapshot(address));
+    return corsJson(request, await getSepoliaContractSnapshot(address));
   } catch (error) {
-    return Response.json(
+    return corsJson(
+      request,
       {
         error:
           error instanceof Error ? error.message : "Unable to load contract",

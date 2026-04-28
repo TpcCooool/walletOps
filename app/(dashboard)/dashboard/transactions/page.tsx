@@ -7,7 +7,7 @@ export default function TransactionsPage() {
       <PageHeader
         eyebrow="Transactions"
         title="Sepolia Wallet Activity"
-        description="Show real wallet nonce, balance, and Sepolia explorer links without fabricating transaction history."
+        description="Show wallet balance, nonce, and recent Sepolia transactions from Etherscan."
       />
       <WalletTransactions />
     </div>

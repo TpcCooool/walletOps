@@ -3,9 +3,134 @@
 import { useEffect, useState } from "react";
 import { useAccount } from "wagmi";
 import { DataCard } from "@/components/ui/data-card";
-import { getWalletSnapshot } from "@/features/sepolia/api";
-import type { WalletSnapshot } from "@/features/sepolia/types";
+import {
+  getWalletSnapshot,
+  getWalletTransactions,
+} from "@/features/sepolia/api";
+import type {
+  WalletSnapshot,
+  WalletTransaction,
+  WalletTransactionsSnapshot,
+} from "@/features/sepolia/types";
 import { useIsClient } from "@/hooks/use-is-client";
+import { shortAddress } from "@/lib/format";
+
+function formatAge(timestamp: string) {
+  const seconds = Number(timestamp);
+
+  if (!Number.isFinite(seconds)) {
+    return "Unknown";
+  }
+
+  const diffSeconds = Math.max(Math.floor(Date.now() / 1000) - seconds, 0);
+  const units = [
+    { label: "day", seconds: 86_400 },
+    { label: "hr", seconds: 3_600 },
+    { label: "min", seconds: 60 },
+  ];
+
+  for (const unit of units) {
+    if (diffSeconds >= unit.seconds) {
+      const value = Math.floor(diffSeconds / unit.seconds);
+
+      return `${value} ${unit.label}${value === 1 ? "" : "s"} ago`;
+    }
+  }
+
+  return "Just now";
+}
+
+function formatEth(value: string, maximumFractionDigits = 6) {
+  return `${Number(value).toLocaleString("en-US", {
+    maximumFractionDigits,
+  })} ETH`;
+}
+
+function TransactionTable({
+  address,
+  transactions,
+}: {
+  address: string;
+  transactions: WalletTransaction[];
+}) {
+  const normalizedAddress = address.toLowerCase();
+
+  if (transactions.length === 0) {
+    return (
+      <p className="rounded-md border border-black/10 px-4 py-6 text-sm text-foreground/60 dark:border-white/10">
+        No recent transactions found for this wallet.
+      </p>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto rounded-md border border-black/10 dark:border-white/10">
+      <table className="min-w-[920px] w-full text-left text-sm">
+        <thead className="border-b border-black/10 bg-black/[0.02] text-foreground/70 dark:border-white/10 dark:bg-white/[0.04]">
+          <tr>
+            <th className="px-4 py-3 font-medium">Transaction Hash</th>
+            <th className="px-4 py-3 font-medium">Method</th>
+            <th className="px-4 py-3 font-medium">Block</th>
+            <th className="px-4 py-3 font-medium">Age</th>
+            <th className="px-4 py-3 font-medium">From</th>
+            <th className="px-4 py-3 font-medium">To</th>
+            <th className="px-4 py-3 font-medium">Amount</th>
+            <th className="px-4 py-3 font-medium">Txn Fee</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-black/10 dark:divide-white/10">
+          {transactions.map((transaction) => {
+            const isIncoming =
+              transaction.to.toLowerCase() === normalizedAddress;
+
+            return (
+              <tr key={transaction.hash}>
+                <td className="px-4 py-3">
+                  <a
+                    href={transaction.explorerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono font-medium text-[#1d4ed8]"
+                  >
+                    {shortAddress(transaction.hash)}
+                  </a>
+                </td>
+                <td className="px-4 py-3">
+                  <span className="inline-flex rounded-md border border-black/10 px-3 py-1 text-xs dark:border-white/10">
+                    {transaction.method}
+                  </span>
+                </td>
+                <td className="px-4 py-3 font-mono text-[#1d4ed8]">
+                  {transaction.blockNumber}
+                </td>
+                <td className="px-4 py-3">{formatAge(transaction.timestamp)}</td>
+                <td className="px-4 py-3 font-mono">
+                  {shortAddress(transaction.from)}
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-200">
+                      {isIncoming ? "IN" : "OUT"}
+                    </span>
+                    <span className="font-mono">
+                      {transaction.to
+                        ? shortAddress(transaction.to)
+                        : "Contract creation"}
+                    </span>
+                  </div>
+                </td>
+                <td className="px-4 py-3">{formatEth(transaction.valueEth)}</td>
+                <td className="px-4 py-3 text-foreground/65">
+                  {formatEth(transaction.transactionFeeEth, 8)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 export function WalletTransactions() {
   const isClient = useIsClient();
@@ -26,7 +151,13 @@ export function WalletTransactions() {
 function WalletTransactionsInner() {
   const { address } = useAccount();
   const [wallet, setWallet] = useState<WalletSnapshot>();
+  const [history, setHistory] = useState<WalletTransactionsSnapshot>();
   const [error, setError] = useState<string>();
+  const [historyError, setHistoryError] = useState<string>();
+  const hasCurrentHistory =
+    Boolean(address) && history?.address.toLowerCase() === address?.toLowerCase();
+  const isLoadingHistory =
+    Boolean(address) && !hasCurrentHistory && !historyError;
 
   useEffect(() => {
     let cancelled = false;
@@ -34,15 +165,40 @@ function WalletTransactionsInner() {
     async function loadWallet() {
       if (!address) {
         setWallet(undefined);
+        setHistory(undefined);
+        setHistoryError(undefined);
         return;
       }
 
       try {
-        const snapshot = await getWalletSnapshot(address);
+        const [snapshot, transactions] = await Promise.allSettled([
+          getWalletSnapshot(address),
+          getWalletTransactions(address),
+        ]);
 
         if (!cancelled) {
-          setWallet(snapshot);
-          setError(undefined);
+          if (snapshot.status === "fulfilled") {
+            setWallet(snapshot.value);
+            setError(undefined);
+          } else {
+            setError(
+              snapshot.reason instanceof Error
+                ? snapshot.reason.message
+                : "Unable to load wallet",
+            );
+          }
+
+          if (transactions.status === "fulfilled") {
+            setHistory(transactions.value);
+            setHistoryError(undefined);
+          } else {
+            setHistory(undefined);
+            setHistoryError(
+              transactions.reason instanceof Error
+                ? transactions.reason.message
+                : "Unable to load wallet transactions",
+            );
+          }
         }
       } catch (requestError) {
         if (!cancelled) {
@@ -92,16 +248,26 @@ function WalletTransactionsInner() {
         />
       </div>
 
-      <p className="text-sm leading-6 text-foreground/60">
-        Sepolia RPC can read nonce, balance, blocks, logs, and individual
-        transactions by hash. Full recent transaction history by address needs an
-        indexer such as Etherscan, Alchemy, or The Graph, so this page links to
-        the source of truth instead of showing fabricated rows.
-      </p>
+      {historyError ? (
+        <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-100">
+          {historyError}
+        </p>
+      ) : null}
+
+      {isLoadingHistory ? (
+        <p className="rounded-md border border-black/10 px-4 py-6 text-sm text-foreground/60 dark:border-white/10">
+          Loading recent transactions...
+        </p>
+      ) : history ? (
+        <TransactionTable
+          address={history.address}
+          transactions={history.transactions}
+        />
+      ) : null}
 
       {wallet ? (
         <a
-          href={`${wallet.explorerUrl}#internaltx`}
+          href={wallet.explorerUrl}
           target="_blank"
           rel="noreferrer"
           className="inline-flex rounded-md border border-black/10 px-4 py-2 text-sm font-medium transition hover:bg-black/[0.04] dark:border-white/10 dark:hover:bg-white/[0.06]"

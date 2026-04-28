@@ -2,6 +2,22 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
+Create a local environment file before starting the app:
+
+```bash
+cp .env.example .env.local
+```
+
+Use your own Sepolia RPC URL for `SEPOLIA_RPC_URL` and
+`NEXT_PUBLIC_SEPOLIA_RPC_URL`. Set `ETHERSCAN_API_KEY` to load recent wallet
+transactions on the Transactions page. If your network cannot reach Etherscan
+directly, set `ETHERSCAN_PROXY_URL` to a local HTTP proxy or point
+`ETHERSCAN_API_URL` at your Etherscan V2 API gateway. Add
+`NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` only when you want WalletConnect support;
+without it the app uses injected browser wallets only.
+
+See `docs/rpc-setup.md` for the Chainstack Sepolia RPC setup guide.
+
 First, run the development server:
 
 ```bash

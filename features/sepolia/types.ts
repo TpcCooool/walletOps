@@ -15,6 +15,25 @@ export type WalletSnapshot = {
   explorerUrl: string;
 };
 
+export type WalletTransaction = {
+  hash: string;
+  blockNumber: string;
+  timestamp: string;
+  from: string;
+  to: string;
+  valueEth: string;
+  transactionFeeEth: string;
+  method: string;
+  explorerUrl: string;
+};
+
+export type WalletTransactionsSnapshot = {
+  address: string;
+  explorerUrl: string;
+  transactions: WalletTransaction[];
+  source: "etherscan";
+};
+
 export type ContractSnapshot = {
   address: string;
   chainId: number;
