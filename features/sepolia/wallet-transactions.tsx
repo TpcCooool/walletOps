@@ -82,6 +82,14 @@ function TransactionTable({
           {transactions.map((transaction) => {
             const isIncoming =
               transaction.to.toLowerCase() === normalizedAddress;
+            const toLabel = transaction.to
+              ? shortAddress(transaction.to)
+              : transaction.createdContractAddress
+                ? shortAddress(transaction.createdContractAddress)
+                : "Contract creation";
+            const createdContractExplorerUrl = !transaction.to
+              ? transaction.createdContractExplorerUrl
+              : null;
 
             return (
               <tr key={transaction.hash}>
@@ -112,11 +120,18 @@ function TransactionTable({
                     <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-200">
                       {isIncoming ? "IN" : "OUT"}
                     </span>
-                    <span className="font-mono">
-                      {transaction.to
-                        ? shortAddress(transaction.to)
-                        : "Contract creation"}
-                    </span>
+                    {createdContractExplorerUrl ? (
+                      <a
+                        href={createdContractExplorerUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-[#1d4ed8]"
+                      >
+                        New Contract {toLabel}
+                      </a>
+                    ) : (
+                      <span className="font-mono">{toLabel}</span>
+                    )}
                   </div>
                 </td>
                 <td className="px-4 py-3">{formatEth(transaction.valueEth)}</td>

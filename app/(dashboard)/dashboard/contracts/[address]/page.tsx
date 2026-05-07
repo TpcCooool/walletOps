@@ -12,6 +12,7 @@ type ContractDetailPageProps = {
 export default async function ContractDetailPage({
   params,
 }: ContractDetailPageProps) {
+  
   const { address } = await params;
   const contract = await getSepoliaContractSnapshot(address).catch(() => null);
 

@@ -37,6 +37,7 @@ type EtherscanTransaction = {
   hash: string;
   from: string;
   to: string;
+  contractAddress?: string;
   value: string;
   gasUsed: string;
   gasPrice: string;
@@ -109,6 +110,10 @@ export async function getSepoliaWalletSnapshot(addressValue: string) {
 }
 
 function getTransactionMethod(transaction: EtherscanTransaction) {
+  if (!transaction.to) {
+    return "Contract Creation";
+  }
+
   if (transaction.functionName) {
     return transaction.functionName.split("(")[0] || transaction.functionName;
   }
@@ -118,6 +123,28 @@ function getTransactionMethod(transaction: EtherscanTransaction) {
   }
 
   return !transaction.input || transaction.input === "0x" ? "Transfer" : "Call";
+}
+
+function getOptionalAddress(value: string | undefined | null) {
+  return value && isAddress(value) ? getAddress(value) : null;
+}
+
+async function getCreatedContractAddress(transaction: EtherscanTransaction) {
+  const indexedAddress = getOptionalAddress(transaction.contractAddress);
+
+  if (indexedAddress || transaction.to) {
+    return indexedAddress;
+  }
+
+  try {
+    const receipt = await sepoliaClient.getTransactionReceipt({
+      hash: transaction.hash as Hex,
+    });
+
+    return getOptionalAddress(receipt.contractAddress);
+  } catch {
+    return null;
+  }
 }
 
 export async function getSepoliaWalletTransactions(addressValue: string) {
@@ -187,21 +214,30 @@ export async function getSepoliaWalletTransactions(addressValue: string) {
   return {
     address,
     explorerUrl: `${sepoliaConfig.explorerUrl}/address/${address}`,
-    transactions: payload.result.map((transaction) => {
-      const feeWei = BigInt(transaction.gasUsed) * BigInt(transaction.gasPrice);
+    transactions: await Promise.all(
+      payload.result.map(async (transaction) => {
+        const feeWei =
+          BigInt(transaction.gasUsed) * BigInt(transaction.gasPrice);
+        const createdContractAddress =
+          await getCreatedContractAddress(transaction);
 
-      return {
-        hash: transaction.hash,
-        blockNumber: transaction.blockNumber,
-        timestamp: transaction.timeStamp,
-        from: getAddress(transaction.from),
-        to: transaction.to ? getAddress(transaction.to) : "",
-        valueEth: formatEther(BigInt(transaction.value)),
-        transactionFeeEth: formatEther(feeWei),
-        method: getTransactionMethod(transaction),
-        explorerUrl: `${sepoliaConfig.explorerUrl}/tx/${transaction.hash}`,
-      };
-    }),
+        return {
+          hash: transaction.hash,
+          blockNumber: transaction.blockNumber,
+          timestamp: transaction.timeStamp,
+          from: getAddress(transaction.from),
+          to: transaction.to ? getAddress(transaction.to) : "",
+          createdContractAddress,
+          createdContractExplorerUrl: createdContractAddress
+            ? `${sepoliaConfig.explorerUrl}/address/${createdContractAddress}`
+            : null,
+          valueEth: formatEther(BigInt(transaction.value)),
+          transactionFeeEth: formatEther(feeWei),
+          method: getTransactionMethod(transaction),
+          explorerUrl: `${sepoliaConfig.explorerUrl}/tx/${transaction.hash}`,
+        };
+      }),
+    ),
     source: "etherscan" as const,
   };
 }

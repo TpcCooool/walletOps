@@ -21,6 +21,8 @@ export type WalletTransaction = {
   timestamp: string;
   from: string;
   to: string;
+  createdContractAddress: string | null;
+  createdContractExplorerUrl: string | null;
   valueEth: string;
   transactionFeeEth: string;
   method: string;
