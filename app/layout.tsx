@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Web3 Contract Dashboard",
-  description: "Monitor contracts, transactions, events, and wallet activity.",
+  title: "WalletOps Console",
+  description: "Multi-wallet assets and contract operations management tool.",
 };
 
 export default function RootLayout({

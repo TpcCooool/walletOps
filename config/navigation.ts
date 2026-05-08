@@ -1,8 +1,10 @@
+import { LayoutDashboard, Wallet, Coins, ArrowRightLeft, ShieldAlert, FileCode2 } from "lucide-react";
+
 export const dashboardNavigation = [
-  { label: "Overview", href: "/dashboard" },
-  { label: "Contracts", href: "/dashboard/contracts" },
-  { label: "Transactions", href: "/dashboard/transactions" },
-  { label: "Events", href: "/dashboard/events" },
-  { label: "Analytics", href: "/dashboard/analytics" },
-  { label: "Settings", href: "/dashboard/settings" },
+  { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Wallets", href: "/dashboard/wallets", icon: Wallet },
+  { label: "Tokens", href: "/dashboard/tokens", icon: Coins },
+  { label: "Transactions", href: "/dashboard/transactions", icon: ArrowRightLeft },
+  { label: "Approvals", href: "/dashboard/approvals", icon: ShieldAlert },
+  { label: "Contracts", href: "/dashboard/contracts", icon: FileCode2 },
 ] as const;
