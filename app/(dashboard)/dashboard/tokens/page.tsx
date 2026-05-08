@@ -35,7 +35,7 @@ export default function TokensPage() {
       setError("");
       try {
         const promises = wallets.map((w) =>
-          internalApi.get<{ address: string; tokens: TokenBalance[] }>(`/wallets/${w.address}/tokens`)
+          internalApi.get(`/wallets/${w.address}/tokens`).then(res => res as unknown as { address: string; tokens: TokenBalance[] })
         );
         const results = await Promise.all(promises);
         setData(results);

@@ -46,7 +46,7 @@ export function AggregatedTransactions() {
       setError("");
       try {
         const promises = wallets.map((w) =>
-          internalApi.get<WalletTxData>(`/wallets/${w.address}/transactions`)
+          internalApi.get(`/wallets/${w.address}/transactions`).then(res => res as unknown as WalletTxData)
         );
         const results = await Promise.all(promises);
         setData(results);

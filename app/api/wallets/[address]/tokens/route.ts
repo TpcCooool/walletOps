@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAddress } from "viem";
-import { etherscanApi } from "@/lib/api/client";
+import { etherscanApi } from "@/lib/api/server";
 
 export async function GET(
   request: Request,
