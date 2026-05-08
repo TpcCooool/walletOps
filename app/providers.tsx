@@ -13,6 +13,7 @@ import { useIsClient } from "@/hooks/use-is-client";
 const walletConnectProjectId =
   process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim();
 const sepoliaRpcUrl = process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL?.trim();
+const mainnetRpcUrl = process.env.NEXT_PUBLIC_MAINNET_RPC_URL?.trim() || "https://eth.llamarpc.com"; // Fallback to a reliable public RPC
 const walletChains = [mainnet, sepolia] as const;
 
 export function Providers({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -38,7 +39,7 @@ export function Providers({ children }: Readonly<{ children: React.ReactNode }>)
       projectId: walletConnectProjectId ?? "walletconnect-disabled",
       chains: walletChains,
       transports: {
-        [mainnet.id]: http(),
+        [mainnet.id]: http(mainnetRpcUrl),
         [sepolia.id]: http(sepoliaRpcUrl),
       },
       wallets: walletConnectProjectId
