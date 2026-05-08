@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { useWalletStore } from "@/lib/store/use-wallet-store";
 import { shortAddress } from "@/lib/format";
 import { useIsClient } from "@/hooks/use-is-client";
+import { WalletBalance } from "@/components/wallet/wallet-balance";
 
 export default function WalletsPage() {
   const { wallets, addWallet, removeWallet } = useWalletStore();
@@ -111,6 +112,7 @@ export default function WalletsPage() {
                   <th className="px-6 py-3 font-medium">Label</th>
                   <th className="px-6 py-3 font-medium">Address</th>
                   <th className="px-6 py-3 font-medium">Added At</th>
+                  <th className="px-6 py-3 font-medium">Balance</th>
                   <th className="px-6 py-3 text-right font-medium">Actions</th>
                 </tr>
               </thead>
@@ -125,6 +127,9 @@ export default function WalletsPage() {
                     <td className="px-6 py-4 font-mono">{shortAddress(wallet.address)}</td>
                     <td className="px-6 py-4 text-foreground/70">
                       {new Date(wallet.addedAt).toLocaleDateString()}
+                    </td>
+                    <td className="px-6 py-4 font-medium">
+                      <WalletBalance address={wallet.address as `0x${string}`} />
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end gap-2">

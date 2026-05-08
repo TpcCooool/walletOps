@@ -7,13 +7,13 @@ import { injectedWallet } from "@rainbow-me/rainbowkit/wallets";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { WagmiProvider, http } from "wagmi";
-import { sepolia } from "wagmi/chains";
+import { mainnet, sepolia } from "wagmi/chains";
 import { useIsClient } from "@/hooks/use-is-client";
 
 const walletConnectProjectId =
   process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim();
 const sepoliaRpcUrl = process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL?.trim();
-const walletChains = [sepolia] as const;
+const walletChains = [mainnet, sepolia] as const;
 
 export function Providers({ children }: Readonly<{ children: React.ReactNode }>) {
   const isClient = useIsClient();
@@ -34,10 +34,11 @@ export function Providers({ children }: Readonly<{ children: React.ReactNode }>)
     }
 
     return getDefaultConfig({
-      appName: "Web3 Contract Dashboard",
+      appName: "WalletOps Console",
       projectId: walletConnectProjectId ?? "walletconnect-disabled",
       chains: walletChains,
       transports: {
+        [mainnet.id]: http(),
         [sepolia.id]: http(sepoliaRpcUrl),
       },
       wallets: walletConnectProjectId
