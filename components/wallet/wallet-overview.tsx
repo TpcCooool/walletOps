@@ -12,8 +12,8 @@ export function WalletOverview() {
   const { wallets } = useWalletStore();
   
   // Get chain status (using mainnet by default via Wagmi)
-  const { data: blockNumber } = useBlockNumber({ watch: true });
-  const { data: gasPrice } = useGasPrice();
+  const { data: blockNumber } = useBlockNumber({ watch: true, query: { enabled: isClient } });
+  const { data: gasPrice } = useGasPrice({ query: { enabled: isClient } });
 
   if (!isClient) return null;
 
