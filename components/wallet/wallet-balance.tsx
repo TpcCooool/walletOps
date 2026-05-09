@@ -1,9 +1,12 @@
 "use client";
 
-import { useBalance } from "wagmi";
+import { useBalance, useChainId } from "wagmi";
 import { formatEther } from "viem";
+import { getNativeCurrencySymbolByChainId } from "@/lib/chains";
 
 export function WalletBalance({ address }: { address: `0x${string}` }) {
+  const chainId = useChainId();
+  const nativeSymbol = getNativeCurrencySymbolByChainId(chainId);
   const { data, isError, isLoading } = useBalance({
     address,
   });
@@ -13,7 +16,9 @@ export function WalletBalance({ address }: { address: `0x${string}` }) {
 
   return (
     <span>
-      {data ? `${Number(formatEther(data.value)).toFixed(4)} ${data.symbol}` : "0.0000 ETH"}
+      {data
+        ? `${Number(formatEther(data.value)).toFixed(4)} ${data.symbol}`
+        : `0.0000 ${nativeSymbol}`}
     </span>
   );
 }

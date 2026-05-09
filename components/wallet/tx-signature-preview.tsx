@@ -9,6 +9,7 @@ import {
   type Address,
 } from "viem";
 import { useChainId } from "wagmi";
+import { getNativeCurrencySymbolByChainId } from "@/lib/chains";
 
 type PreviewType = "approve" | "permit" | "transfer" | "contractWrite";
 const defaultPermitDeadline = "1893456000";
@@ -23,6 +24,7 @@ function toAddress(value: string) {
 
 export function TxSignaturePreview() {
   const chainId = useChainId();
+  const nativeSymbol = getNativeCurrencySymbolByChainId(chainId);
   const [previewType, setPreviewType] = useState<PreviewType>("approve");
   const [tokenAddress, setTokenAddress] = useState("");
   const [spender, setSpender] = useState("");
@@ -308,7 +310,7 @@ export function TxSignaturePreview() {
             />
           </label>
           <label className="text-sm">
-            ETH Value
+            {nativeSymbol} Value
             <input
               value={valueEth}
               onChange={(event) => setValueEth(event.target.value)}

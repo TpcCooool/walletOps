@@ -7,7 +7,7 @@ import { useIsClient } from "@/hooks/use-is-client";
 import { shortAddress, formatDateTime } from "@/lib/format";
 import { ExternalLink, ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { formatEther } from "viem";
-import { getExplorerTxUrl } from "@/lib/chains";
+import { getExplorerTxUrl, getNativeCurrencySymbolByChainId } from "@/lib/chains";
 
 type EtherscanTransaction = {
   blockNumber: string;
@@ -222,7 +222,8 @@ export function AggregatedTransactions() {
                       {formatDateTime(Number(tx.timeStamp) * 1000)}
                     </td>
                     <td className="px-6 py-4 font-mono font-medium">
-                      {Number(formatEther(BigInt(tx.value))).toFixed(4)} ETH
+                      {Number(formatEther(BigInt(tx.value))).toFixed(4)}{" "}
+                      {getNativeCurrencySymbolByChainId(tx.chainId)}
                     </td>
                     <td className="px-6 py-4">
                       {tx.isError === "1" ? (

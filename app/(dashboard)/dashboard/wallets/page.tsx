@@ -8,13 +8,17 @@ import { useWalletStore } from "@/lib/store/use-wallet-store";
 import { shortAddress } from "@/lib/format";
 import { useIsClient } from "@/hooks/use-is-client";
 import { WalletBalance } from "@/components/wallet/wallet-balance";
+import { useChainId } from "wagmi";
+import { getSupportedChainById } from "@/lib/chains";
 
 export default function WalletsPage() {
   const { wallets, addWallet, removeWallet } = useWalletStore();
+  const chainId = useChainId();
   const [newAddress, setNewAddress] = useState("");
   const [newLabel, setNewLabel] = useState("");
   const [error, setError] = useState("");
   const isClient = useIsClient();
+  const explorerUrl = getSupportedChainById(chainId)?.explorerUrl;
 
   const handleAddWallet = (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,15 +144,26 @@ export default function WalletsPage() {
                         >
                           <Copy className="h-4 w-4" />
                         </button>
-                        <a
-                          href={`https://etherscan.io/address/${wallet.address}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="rounded p-1.5 text-foreground/60 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
-                          title="Open in Etherscan"
-                        >
-                          <ExternalLink className="h-4 w-4" />
-                        </a>
+                        {explorerUrl ? (
+                          <a
+                            href={`${explorerUrl}/address/${wallet.address}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded p-1.5 text-foreground/60 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+                            title="Open in block explorer"
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            className="rounded p-1.5 text-foreground/40"
+                            title="Explorer unavailable for current chain"
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           onClick={() => removeWallet(wallet.address)}
                           className="rounded p-1.5 text-red-500/70 hover:bg-red-500/10 hover:text-red-500"
