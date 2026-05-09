@@ -12,9 +12,7 @@ import type {
 import { shortAddress } from "@/lib/format";
 import { useIsClient } from "@/hooks/use-is-client";
 
-const sepoliaChainId = 11155111;
-
-export function SepoliaOverview() {
+export function ChainOverview() {
   const isClient = useIsClient();
 
   if (!isClient) {
@@ -29,13 +27,13 @@ export function SepoliaOverview() {
     );
   }
 
-  return <SepoliaOverviewInner />;
+  return <ChainOverviewInner />;
 }
 
-function SepoliaOverviewInner() {
+function ChainOverviewInner() {
   const { address, isConnected } = useAccount();
   const chainId = useChainId();
-  const { switchChain, isPending: isSwitching } = useSwitchChain();
+  const { switchChain } = useSwitchChain();
   const [network, setNetwork] = useState<NetworkSnapshot>();
   const [wallet, setWallet] = useState<WalletSnapshot>();
   const [error, setError] = useState<string>();
@@ -46,8 +44,10 @@ function SepoliaOverviewInner() {
     async function load() {
       try {
         const [networkSnapshot, walletSnapshot] = await Promise.all([
-          getNetworkSnapshot(),
-          address ? getWalletSnapshot(address) : Promise.resolve(undefined),
+          getNetworkSnapshot(chainId),
+          address
+            ? getWalletSnapshot(address, chainId)
+            : Promise.resolve(undefined),
         ]);
 
         if (!cancelled) {
@@ -60,7 +60,7 @@ function SepoliaOverviewInner() {
           setError(
             requestError instanceof Error
               ? requestError.message
-              : "Unable to load Sepolia data",
+              : "Unable to load chain data",
           );
         }
       }
@@ -71,9 +71,9 @@ function SepoliaOverviewInner() {
     return () => {
       cancelled = true;
     };
-  }, [address]);
+  }, [address, chainId]);
 
-  const isOnSepolia = chainId === sepoliaChainId;
+  const chainName = network?.chainId ? `Chain ${network.chainId}` : `Chain ${chainId}`;
 
   return (
     <div className="space-y-6">
@@ -91,15 +91,13 @@ function SepoliaOverviewInner() {
         />
         <StatCard
           label="Current chain"
-          value={isOnSepolia ? "Sepolia" : `Chain ${chainId}`}
-          helper={
-            isOnSepolia ? "Ready for testnet calls" : "Switch to Sepolia"
-          }
+          value={chainName}
+          helper={isConnected ? "Connected" : "Switch chain"}
         />
         <StatCard
           label="Latest block"
           value={network?.blockNumber ?? "Loading"}
-          helper={network ? `RPC ${network.rpcHost}` : "Reading Sepolia RPC"}
+          helper={network ? `RPC ${network.rpcHost}` : "Reading RPC"}
         />
         <StatCard
           label="Gas price"
@@ -108,29 +106,18 @@ function SepoliaOverviewInner() {
               ? `${Number(network.gasPriceGwei).toFixed(3)} gwei`
               : "Loading"
           }
-          helper="Live Sepolia gas price"
+          helper="Live gas price"
         />
       </section>
-
-      {!isOnSepolia ? (
-        <button
-          type="button"
-          onClick={() => switchChain({ chainId: sepoliaChainId })}
-          disabled={isSwitching}
-          className="rounded-md bg-[#1d4ed8] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#1e40af] disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {isSwitching ? "Switching..." : "Switch wallet to Sepolia"}
-        </button>
-      ) : null}
 
       <section className="grid gap-4 lg:grid-cols-3">
         <DataCard
           label="Wallet address"
           value={wallet?.address ?? address ?? "Connect wallet first"}
-          helper={wallet?.explorerUrl ? "Verified against Sepolia RPC" : undefined}
+          helper={wallet?.explorerUrl ? "Verified against RPC" : undefined}
         />
         <DataCard
-          label="Sepolia ETH balance"
+          label="ETH balance"
           value={
             wallet
               ? `${Number(wallet.balanceEth).toFixed(6)} ETH`
@@ -152,9 +139,12 @@ function SepoliaOverviewInner() {
           rel="noreferrer"
           className="inline-flex rounded-md border border-black/10 px-4 py-2 text-sm font-medium transition hover:bg-black/[0.04] dark:border-white/10 dark:hover:bg-white/[0.06]"
         >
-          Open wallet on Sepolia Etherscan
+          Open wallet on block explorer
         </a>
       ) : null}
     </div>
   );
 }
+
+// Backward compat alias
+export const SepoliaOverview = ChainOverview;

@@ -1,6 +1,5 @@
 import { PageHeader } from "@/components/ui/page-header";
 import { mainnetChains, testnetChains, type SupportedChain } from "@/lib/chains";
-import { sepoliaConfig } from "@/lib/sepolia";
 
 export default function SettingsPage() {
   const corsAllowedOrigins =
@@ -28,25 +27,6 @@ export default function SettingsPage() {
 
       <ChainSection title="Mainnet chains" chains={mainnetChains} />
       <ChainSection title="Testnet chains" chains={testnetChains} />
-      <section className="rounded-lg border border-black/10 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
-        <h2 className="text-base font-semibold">Active Sepolia RPC</h2>
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <div className="rounded-md border border-black/10 px-4 py-3 dark:border-white/10">
-            <p className="text-xs font-semibold uppercase text-foreground/50">
-              RPC host
-            </p>
-            <p className="mt-2 break-all font-mono text-sm">
-              {new URL(sepoliaConfig.rpcUrl).host}
-            </p>
-          </div>
-          <div className="rounded-md border border-black/10 px-4 py-3 dark:border-white/10">
-            <p className="text-xs font-semibold uppercase text-foreground/50">
-              Environment override
-            </p>
-            <p className="mt-2 font-mono text-sm">SEPOLIA_RPC_URL</p>
-          </div>
-        </div>
-      </section>
 
       <section className="rounded-lg border border-amber-300/60 bg-amber-50/60 p-5 shadow-sm dark:border-amber-400/30 dark:bg-amber-950/20">
         <h2 className="text-base font-semibold">RPC Key Risk & Provider Guardrails</h2>

@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useChainId } from "wagmi";
 import { DataCard } from "@/components/ui/data-card";
 import { getNetworkSnapshot } from "@/features/sepolia/api";
 import type { NetworkSnapshot } from "@/features/sepolia/types";
 
 export function NetworkAnalytics() {
+  const chainId = useChainId();
   const [network, setNetwork] = useState<NetworkSnapshot>();
   const [error, setError] = useState<string>();
 
@@ -14,7 +16,7 @@ export function NetworkAnalytics() {
 
     async function loadNetwork() {
       try {
-        const snapshot = await getNetworkSnapshot();
+        const snapshot = await getNetworkSnapshot(chainId);
 
         if (!cancelled) {
           setNetwork(snapshot);

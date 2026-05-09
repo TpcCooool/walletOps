@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAccount } from "wagmi";
+import { useAccount, useChainId } from "wagmi";
 import { DataCard } from "@/components/ui/data-card";
 import {
   getWalletSnapshot,
@@ -165,6 +165,7 @@ export function WalletTransactions() {
 
 function WalletTransactionsInner() {
   const { address } = useAccount();
+  const chainId = useChainId();
   const [wallet, setWallet] = useState<WalletSnapshot>();
   const [history, setHistory] = useState<WalletTransactionsSnapshot>();
   const [error, setError] = useState<string>();
@@ -187,8 +188,8 @@ function WalletTransactionsInner() {
 
       try {
         const [snapshot, transactions] = await Promise.allSettled([
-          getWalletSnapshot(address),
-          getWalletTransactions(address),
+          getWalletSnapshot(address, chainId),
+          getWalletTransactions(address, chainId),
         ]);
 
         if (!cancelled) {
@@ -250,7 +251,7 @@ function WalletTransactionsInner() {
         <DataCard
           label="Nonce"
           value={wallet ? wallet.transactionCount.toString() : "No wallet data"}
-          helper="Sepolia RPC transaction count"
+          helper="RPC transaction count"
         />
         <DataCard
           label="Balance"
@@ -259,7 +260,7 @@ function WalletTransactionsInner() {
               ? `${Number(wallet.balanceEth).toFixed(6)} ETH`
               : "No wallet data"
           }
-          helper="Native Sepolia ETH"
+          helper="Native ETH"
         />
       </div>
 
@@ -287,7 +288,7 @@ function WalletTransactionsInner() {
           rel="noreferrer"
           className="inline-flex rounded-md border border-black/10 px-4 py-2 text-sm font-medium transition hover:bg-black/[0.04] dark:border-white/10 dark:hover:bg-white/[0.06]"
         >
-          Open Sepolia transaction history
+          Open transaction history
         </a>
       ) : null}
     </section>

@@ -1,4 +1,4 @@
-import { getSepoliaLogs, sepoliaClient } from "@/lib/sepolia";
+import { getChainLogs, getPublicClient } from "@/lib/contract-snapshot";
 import { corsJson, corsPreflight } from "@/lib/api/cors";
 import { createRequestId } from "@/lib/api/response";
 
@@ -10,21 +10,24 @@ const maxBlockRange = BigInt(1000);
 function getRpcErrorMessage(error: unknown) {
   const message =
     error instanceof Error ? error.message : "Unable to load events";
-
   if (message.includes("413") || message.includes("Request Too Large")) {
     return "Log query is too broad for the RPC provider. Use a contract address and a smaller block range.";
   }
-
   return message;
 }
+
+type RouteContext = {
+  params: Promise<{ chainId: string }>;
+};
 
 export async function OPTIONS(request: Request) {
   return corsPreflight(request);
 }
 
-export async function GET(request: Request) {
+export async function GET(request: Request, context: RouteContext) {
   const requestId = createRequestId();
   try {
+    const { chainId } = await context.params;
     const url = new URL(request.url);
     const address = url.searchParams.get("address") ?? undefined;
 
@@ -35,14 +38,15 @@ export async function GET(request: Request) {
           requestId,
           code: "MISSING_ADDRESS",
           message:
-            "Contract address is required for Sepolia log queries. Broad all-contract log scans are too large for this RPC provider.",
+            "Contract address is required for log queries. Broad all-contract log scans are too large for this RPC provider.",
           hint: "Pass ?address=0x... and optionally fromBlock/toBlock.",
         },
         { status: 400 },
       );
     }
 
-    const latestBlock = await sepoliaClient.getBlockNumber();
+    const { client } = getPublicClient(chainId);
+    const latestBlock = await client.getBlockNumber();
     const requestedFromBlock = url.searchParams.get("fromBlock");
     const requestedToBlock = url.searchParams.get("toBlock");
     const toBlock = requestedToBlock ? BigInt(requestedToBlock) : latestBlock;
@@ -77,11 +81,11 @@ export async function GET(request: Request) {
       );
     }
 
-    const logs = await getSepoliaLogs({ address, fromBlock, toBlock });
+    const logs = await getChainLogs({ address, fromBlock, toBlock, chainId });
 
     return corsJson(request, {
       requestId,
-      chainId: 11155111,
+      chainId: Number(chainId),
       fromBlock: fromBlock.toString(),
       toBlock: toBlock.toString(),
       count: logs.length,
@@ -92,7 +96,7 @@ export async function GET(request: Request) {
       request,
       {
         requestId,
-        code: "SEPOLIA_EVENTS_QUERY_FAILED",
+        code: "EVENTS_QUERY_FAILED",
         message: getRpcErrorMessage(error),
         hint: "Narrow the block range or use a more capable indexed provider.",
       },

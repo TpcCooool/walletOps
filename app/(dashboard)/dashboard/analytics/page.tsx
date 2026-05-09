@@ -6,8 +6,8 @@ export default function AnalyticsPage() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Analytics"
-        title="Sepolia Network Metrics"
-        description="Display live Sepolia RPC metrics. Contract usage analytics can be layered on top once an indexer is configured."
+        title="Network Metrics"
+        description="Display live RPC metrics for the connected chain. Contract usage analytics can be layered on top once an indexer is configured."
       />
       <NetworkAnalytics />
     </div>

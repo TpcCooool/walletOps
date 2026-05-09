@@ -2,11 +2,13 @@
 
 import { FormEvent, useState } from "react";
 import { isAddress } from "viem";
+import { useChainId } from "wagmi";
 import { getEventLogs } from "@/features/sepolia/api";
 import type { EventLog } from "@/features/sepolia/types";
 import { shortAddress } from "@/lib/format";
 
 export function EventLogSearch() {
+  const chainId = useChainId();
   const [address, setAddress] = useState("");
   const [fromBlock, setFromBlock] = useState("");
   const [toBlock, setToBlock] = useState("");
@@ -23,7 +25,7 @@ export function EventLogSearch() {
 
     if (!trimmedAddress) {
       setLogs([]);
-      setError("Enter a contract address before loading Sepolia logs.");
+      setError("Enter a contract address before loading logs.");
       return;
     }
 
@@ -40,6 +42,7 @@ export function EventLogSearch() {
         address: trimmedAddress,
         fromBlock: fromBlock || undefined,
         toBlock: toBlock || undefined,
+        chainId,
       });
 
       setLogs(result.logs);
@@ -86,7 +89,7 @@ export function EventLogSearch() {
           disabled={isLoading}
           className="rounded-md bg-[#1d4ed8] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#1e40af] disabled:cursor-not-allowed disabled:opacity-60 xl:col-span-4"
         >
-          {isLoading ? "Loading events..." : "Load Sepolia logs"}
+          {isLoading ? "Loading events..." : "Load logs"}
         </button>
       </form>
 

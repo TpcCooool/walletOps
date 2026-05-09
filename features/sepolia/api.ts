@@ -21,32 +21,39 @@ async function getJson<T extends object>(url: string): Promise<T> {
   return payload as T;
 }
 
-export function getNetworkSnapshot() {
-  return getJson<NetworkSnapshot>("/api/sepolia/network");
+export function getNetworkSnapshot(chainId: string | number) {
+  return getJson<NetworkSnapshot>(`/api/chains/${chainId}/network`);
 }
 
-export function getWalletSnapshot(address: string) {
-  return getJson<WalletSnapshot>(`/api/sepolia/wallet/${address}`);
+export function getWalletSnapshot(address: string, chainId: string | number) {
+  return getJson<WalletSnapshot>(`/api/chains/${chainId}/wallet/${address}`);
 }
 
-export function getWalletTransactions(address: string) {
+export function getWalletTransactions(
+  address: string,
+  chainId: string | number,
+) {
   return getJson<WalletTransactionsSnapshot>(
-    `/api/sepolia/wallet/${address}/transactions`,
+    `/api/chains/${chainId}/wallet/${address}/transactions`,
   );
 }
 
-export function getContractSnapshot(address: string, chainId = 1) {
-  return getJson<ContractSnapshot>(`/api/chains/${chainId}/contracts/${address}`);
+export function getContractSnapshot(address: string, chainId: string | number) {
+  return getJson<ContractSnapshot>(
+    `/api/chains/${chainId}/contracts/${address}`,
+  );
 }
 
 export function getEventLogs({
   address,
   fromBlock,
   toBlock,
+  chainId,
 }: {
   address?: string;
   fromBlock?: string;
   toBlock?: string;
+  chainId: string | number;
 }) {
   const params = new URLSearchParams();
 
@@ -68,5 +75,5 @@ export function getEventLogs({
     toBlock: string;
     count: number;
     logs: EventLog[];
-  }>(`/api/sepolia/events?${params.toString()}`);
+  }>(`/api/chains/${chainId}/events?${params.toString()}`);
 }
