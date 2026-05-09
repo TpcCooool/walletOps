@@ -7,6 +7,7 @@ import { useIsClient } from "@/hooks/use-is-client";
 import { shortAddress, formatDateTime } from "@/lib/format";
 import { ExternalLink, ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { formatEther } from "viem";
+import { getExplorerTxUrl } from "@/lib/chains";
 
 type EtherscanTransaction = {
   blockNumber: string;
@@ -21,6 +22,7 @@ type EtherscanTransaction = {
 };
 
 type WalletTxData = {
+  chainId?: number;
   address: string;
   transactions: EtherscanTransaction[];
 };
@@ -32,6 +34,7 @@ type WalletTxLoadFailure = {
 };
 
 type AggregatedTx = EtherscanTransaction & {
+  chainId: number;
   walletAddress: string;
   walletLabel: string;
   isOutbound: boolean;
@@ -137,6 +140,7 @@ export function AggregatedTransactions() {
     const walletInfo = wallets.find(w => w.address.toLowerCase() === walletData.address.toLowerCase());
     return walletData.transactions.map(tx => ({
       ...tx,
+      chainId: walletData.chainId ?? 1,
       walletAddress: walletData.address,
       walletLabel: walletInfo?.label || "Unknown",
       isOutbound: tx.from.toLowerCase() === walletData.address.toLowerCase(),
@@ -197,8 +201,11 @@ export function AggregatedTransactions() {
                       )}
                     </td>
                     <td className="px-6 py-4">
+                      {(() => {
+                        const txExplorerUrl = getExplorerTxUrl(tx.chainId, tx.hash);
+                        return txExplorerUrl ? (
                       <a
-                        href={`https://etherscan.io/tx/${tx.hash}`}
+                        href={txExplorerUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="flex items-center gap-1 font-mono text-[#1d4ed8] hover:underline dark:text-[#3b82f6]"
@@ -206,6 +213,10 @@ export function AggregatedTransactions() {
                         {shortAddress(tx.hash)}
                         <ExternalLink className="h-3 w-3" />
                       </a>
+                        ) : (
+                          <span className="font-mono">{shortAddress(tx.hash)}</span>
+                        );
+                      })()}
                     </td>
                     <td className="px-6 py-4 text-foreground/70">
                       {formatDateTime(Number(tx.timeStamp) * 1000)}

@@ -17,7 +17,7 @@ export function WalletOverview() {
   const { data: blockNumber } = useBlockNumber({ watch: true, query: { enabled: isClient } });
   const { data: gasPrice } = useGasPrice({ query: { enabled: isClient } });
 
-  const networkName = chain?.name || "Ethereum Mainnet";
+  const networkName = chain?.name || "No Network Connected";
 
   if (!isClient) return null;
 

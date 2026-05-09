@@ -3,6 +3,7 @@ export type SupportedChain = {
   name: string;
   type: "mainnet" | "testnet";
   explorerUrl: string;
+  nativeCurrencySymbol: string;
   faucetUrl?: string;
 };
 
@@ -12,36 +13,42 @@ export const supportedChains = [
     name: "Ethereum",
     type: "mainnet",
     explorerUrl: "https://etherscan.io",
+    nativeCurrencySymbol: "ETH",
   },
   {
     id: 137,
     name: "Polygon",
     type: "mainnet",
     explorerUrl: "https://polygonscan.com",
+    nativeCurrencySymbol: "POL",
   },
   {
     id: 10,
     name: "Optimism",
     type: "mainnet",
     explorerUrl: "https://optimistic.etherscan.io",
+    nativeCurrencySymbol: "ETH",
   },
   {
     id: 42161,
     name: "Arbitrum",
     type: "mainnet",
     explorerUrl: "https://arbiscan.io",
+    nativeCurrencySymbol: "ETH",
   },
   {
     id: 8453,
     name: "Base",
     type: "mainnet",
     explorerUrl: "https://basescan.org",
+    nativeCurrencySymbol: "ETH",
   },
   {
     id: 11155111,
     name: "Sepolia",
     type: "testnet",
     explorerUrl: "https://sepolia.etherscan.io",
+    nativeCurrencySymbol: "ETH",
     faucetUrl: "https://www.alchemy.com/faucets/ethereum-sepolia",
   },
   {
@@ -49,6 +56,7 @@ export const supportedChains = [
     name: "Polygon Amoy",
     type: "testnet",
     explorerUrl: "https://amoy.polygonscan.com",
+    nativeCurrencySymbol: "POL",
     faucetUrl: "https://faucet.polygon.technology",
   },
   {
@@ -56,6 +64,7 @@ export const supportedChains = [
     name: "Optimism Sepolia",
     type: "testnet",
     explorerUrl: "https://sepolia-optimism.etherscan.io",
+    nativeCurrencySymbol: "ETH",
     faucetUrl: "https://www.alchemy.com/faucets/optimism-sepolia",
   },
   {
@@ -63,6 +72,7 @@ export const supportedChains = [
     name: "Arbitrum Sepolia",
     type: "testnet",
     explorerUrl: "https://sepolia.arbiscan.io",
+    nativeCurrencySymbol: "ETH",
     faucetUrl: "https://www.alchemy.com/faucets/arbitrum-sepolia",
   },
   {
@@ -70,6 +80,7 @@ export const supportedChains = [
     name: "Base Sepolia",
     type: "testnet",
     explorerUrl: "https://sepolia.basescan.org",
+    nativeCurrencySymbol: "ETH",
     faucetUrl: "https://portal.cdp.coinbase.com/products/faucet",
   },
 ] as const;
@@ -81,3 +92,20 @@ export const mainnetChains = supportedChains.filter(
 export const testnetChains = supportedChains.filter(
   (chain) => chain.type === "testnet",
 );
+
+export function getSupportedChainById(chainId: number) {
+  return supportedChains.find((chain) => chain.id === chainId);
+}
+
+export function getExplorerTxUrl(chainId: number, txHash: string) {
+  const chain = getSupportedChainById(chainId);
+  if (!chain) {
+    return null;
+  }
+
+  return `${chain.explorerUrl}/tx/${txHash}`;
+}
+
+export function getNativeCurrencySymbolByChainId(chainId: number) {
+  return getSupportedChainById(chainId)?.nativeCurrencySymbol ?? "ETH";
+}

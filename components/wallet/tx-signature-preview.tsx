@@ -11,6 +11,7 @@ import {
 import { useChainId } from "wagmi";
 
 type PreviewType = "approve" | "permit" | "transfer" | "contractWrite";
+const defaultPermitDeadline = "1893456000";
 
 function isHexAddress(value: string) {
   return /^0x[a-fA-F0-9]{40}$/.test(value);
@@ -30,9 +31,7 @@ export function TxSignaturePreview() {
   const [amount, setAmount] = useState("0");
   const [decimals, setDecimals] = useState("18");
   const [valueEth, setValueEth] = useState("0");
-  const [deadline, setDeadline] = useState(
-    String(Math.floor(Date.now() / 1000) + 3600),
-  );
+  const [deadline, setDeadline] = useState(defaultPermitDeadline);
   const [nonce, setNonce] = useState("0");
   const [permitName, setPermitName] = useState("Token");
   const [permitVersion, setPermitVersion] = useState("1");

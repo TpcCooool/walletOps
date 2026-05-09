@@ -1,15 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { useSendTransaction, useWaitForTransactionReceipt } from "wagmi";
+import {
+  useChainId,
+  useSendTransaction,
+  useWaitForTransactionReceipt,
+} from "wagmi";
 import { parseEther, isAddress } from "viem";
 import { Send, CheckCircle2, AlertCircle } from "lucide-react";
+import {
+  getExplorerTxUrl,
+  getNativeCurrencySymbolByChainId,
+  getSupportedChainById,
+} from "@/lib/chains";
 
 export function QuickTransfer() {
+  const chainId = useChainId();
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const { data: hash, sendTransaction, isPending, error: sendError } = useSendTransaction();
   const { isLoading: isConfirming, isSuccess } = useWaitForTransactionReceipt({ hash });
+  const txExplorerUrl = hash ? getExplorerTxUrl(chainId, hash) : null;
+  const chainName = getSupportedChainById(chainId)?.name ?? `Chain ${chainId}`;
+  const nativeSymbol = getNativeCurrencySymbolByChainId(chainId);
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,10 +34,10 @@ export function QuickTransfer() {
     <div className="rounded-xl border border-black/10 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-[#0f151d]">
       <h3 className="flex items-center gap-2 text-lg font-semibold">
         <Send className="h-5 w-5 text-[#1d4ed8] dark:text-[#3b82f6]" />
-        Quick Transfer (ETH)
+        Quick Transfer ({nativeSymbol})
       </h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        Send native ETH directly from your connected wallet.
+        Send native token directly from your connected wallet on {chainName}.
       </p>
 
       <form onSubmit={handleSend} className="mt-5 space-y-4">
@@ -39,7 +52,7 @@ export function QuickTransfer() {
           />
         </div>
         <div>
-          <label className="text-sm font-medium">Amount (ETH)</label>
+          <label className="text-sm font-medium">Amount ({nativeSymbol})</label>
           <input
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
@@ -72,14 +85,18 @@ export function QuickTransfer() {
           <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
           <div>
             <p>Transaction Successful!</p>
-            <a 
-              href={`https://etherscan.io/tx/${hash}`} 
-              target="_blank" 
-              rel="noreferrer"
-              className="mt-1 font-mono text-xs underline"
-            >
-              {hash}
-            </a>
+            {txExplorerUrl ? (
+              <a
+                href={txExplorerUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 font-mono text-xs underline"
+              >
+                {hash}
+              </a>
+            ) : (
+              <p className="mt-1 break-all font-mono text-xs">{hash}</p>
+            )}
           </div>
         </div>
       )}

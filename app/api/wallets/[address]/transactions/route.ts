@@ -3,6 +3,12 @@ import { isAddress } from "viem";
 import { etherscanApi } from "@/lib/api/server";
 import { apiError, createRequestId } from "@/lib/api/response";
 
+const configuredChainId = Number(process.env.ETHERSCAN_CHAIN_ID?.trim() || "1");
+const safeChainId =
+  Number.isFinite(configuredChainId) && configuredChainId > 0
+    ? Math.floor(configuredChainId)
+    : 1;
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ address: string }> }
@@ -38,7 +44,12 @@ export async function GET(
     });
 
     if (response.data.status === "0" && response.data.message === "No transactions found") {
-      return NextResponse.json({ requestId, address, transactions: [] });
+      return NextResponse.json({
+        requestId,
+        chainId: safeChainId,
+        address,
+        transactions: [],
+      });
     }
 
     if (response.data.status !== "1") {
@@ -47,6 +58,7 @@ export async function GET(
 
     return NextResponse.json({
       requestId,
+      chainId: safeChainId,
       address,
       transactions: response.data.result,
     });
