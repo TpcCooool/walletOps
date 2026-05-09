@@ -5,7 +5,7 @@ import "@rainbow-me/rainbowkit/styles.css";
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
 import { injectedWallet } from "@rainbow-me/rainbowkit/wallets";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { WagmiProvider, http } from "wagmi";
 import { mainnet, sepolia } from "wagmi/chains";
 
