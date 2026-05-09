@@ -1,18 +1,27 @@
 import axios from "axios";
 
 type ApiErrorPayload = {
+  code?: string;
   error?: string;
+  hint?: string;
   message?: string;
+  requestId?: string;
 };
 
 function normalizeApiError(error: unknown) {
   if (axios.isAxiosError<ApiErrorPayload>(error)) {
     const payload = error.response?.data;
-    const message =
-      payload?.error ||
+    const baseMessage =
       payload?.message ||
+      payload?.error ||
       error.message ||
       "Internal API request failed";
+    const details = [
+      payload?.hint,
+      payload?.requestId ? `Request ID: ${payload.requestId}` : undefined,
+    ].filter(Boolean);
+    const message =
+      details.length > 0 ? `${baseMessage} ${details.join(" ")}` : baseMessage;
 
     return {
       message,

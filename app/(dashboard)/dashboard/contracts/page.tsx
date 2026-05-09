@@ -7,7 +7,7 @@ export default function ContractsPage() {
       <PageHeader
         eyebrow="Contract Ops"
         title="Contract Lookup"
-        description="Inspect contract addresses with live onchain reads. Validate bytecode, nonce, balance, and explorer metadata for testnet contract operations demos."
+        description="Inspect contract addresses with live onchain reads for the selected wallet network. Validate bytecode, nonce, balance, and explorer metadata."
       />
 
       <ContractLookup />

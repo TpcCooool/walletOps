@@ -255,12 +255,14 @@ export async function getSepoliaContractSnapshot(addressValue: string) {
     address,
     chainId: sepolia.id,
     network: sepolia.name,
+    nativeCurrency: sepolia.nativeCurrency.symbol,
     balanceWei: balance.toString(),
     balanceEth: formatEther(balance),
     bytecodeSize,
     hasBytecode: Boolean(bytecode && bytecode !== "0x"),
     transactionCount,
     explorerUrl: `${sepoliaConfig.explorerUrl}/address/${address}`,
+    explorerName: sepolia.blockExplorers.default.name,
   };
 }
 

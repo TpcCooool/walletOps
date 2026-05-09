@@ -4,11 +4,24 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { FileSearch, ShieldCheck } from "lucide-react";
 import { isAddress } from "viem";
+import { useChainId } from "wagmi";
+import { mainnet, sepolia } from "wagmi/chains";
 import { DataCard } from "@/components/ui/data-card";
 import { getContractSnapshot } from "@/features/sepolia/api";
 import type { ContractSnapshot } from "@/features/sepolia/types";
 
+const lookupChains = {
+  [mainnet.id]: mainnet,
+  [sepolia.id]: sepolia,
+} as const;
+
+function getLookupChain(chainId: number) {
+  return lookupChains[chainId as keyof typeof lookupChains] ?? mainnet;
+}
+
 export function ContractLookup() {
+  const connectedChainId = useChainId();
+  const lookupChain = getLookupChain(connectedChainId);
   const [address, setAddress] = useState("");
   const [contract, setContract] = useState<ContractSnapshot>();
   const [error, setError] = useState<string>();
@@ -27,7 +40,7 @@ export function ContractLookup() {
     setIsLoading(true);
 
     try {
-      const snapshot = await getContractSnapshot(address);
+      const snapshot = await getContractSnapshot(address, lookupChain.id);
       setContract(snapshot);
     } catch (requestError) {
       setError(
@@ -49,7 +62,7 @@ export function ContractLookup() {
             Lookup Scope
           </div>
           <p className="mt-2 text-sm text-foreground/65">
-            Current implementation queries Sepolia live RPC data. It is ideal for contract verification, nonce checks, and testnet deployment demos.
+            Current implementation queries {lookupChain.name} live RPC data based on your selected wallet network. It is ideal for contract verification and nonce checks.
           </p>
         </div>
         <div className="rounded-lg border border-black/10 bg-black/[0.02] p-4 dark:border-white/10 dark:bg-white/[0.03]">
@@ -70,7 +83,7 @@ export function ContractLookup() {
         <input
           value={address}
           onChange={(event) => setAddress(event.target.value)}
-          placeholder="0x contract address on Sepolia"
+          placeholder={`0x contract address on ${lookupChain.name}`}
           className="min-h-11 rounded-md border border-black/10 bg-transparent px-3 font-mono text-sm outline-none transition focus:border-[#1d4ed8] dark:border-white/10"
         />
         <button
@@ -99,7 +112,7 @@ export function ContractLookup() {
             />
             <DataCard
               label="Balance"
-              value={`${Number(contract.balanceEth).toFixed(6)} ETH`}
+              value={`${Number(contract.balanceEth).toFixed(6)} ${contract.nativeCurrency}`}
             />
             <DataCard
               label="Nonce"
@@ -109,7 +122,7 @@ export function ContractLookup() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Link
-              href={`/dashboard/contracts/${contract.address}`}
+              href={`/dashboard/contracts/${contract.address}?chainId=${contract.chainId}`}
               className="rounded-md border border-black/10 px-4 py-2 text-sm font-medium transition hover:bg-black/[0.04] dark:border-white/10 dark:hover:bg-white/[0.06]"
             >
               Open detail

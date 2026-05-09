@@ -35,8 +35,8 @@ export function getWalletTransactions(address: string) {
   );
 }
 
-export function getContractSnapshot(address: string) {
-  return getJson<ContractSnapshot>(`/api/sepolia/contracts/${address}`);
+export function getContractSnapshot(address: string, chainId = 1) {
+  return getJson<ContractSnapshot>(`/api/chains/${chainId}/contracts/${address}`);
 }
 
 export function getEventLogs({

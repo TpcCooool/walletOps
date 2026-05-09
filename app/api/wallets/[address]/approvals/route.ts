@@ -21,6 +21,10 @@ const mainnetRpcUrl =
 const approvalsLookbackBlocks = Number(
   process.env.APPROVALS_LOOKBACK_BLOCKS?.trim() || "300000",
 );
+const safeApprovalsLookbackBlocks =
+  Number.isFinite(approvalsLookbackBlocks) && approvalsLookbackBlocks >= 0
+    ? Math.floor(approvalsLookbackBlocks)
+    : 300000;
 
 const publicClient = createPublicClient({
   chain: mainnet,
@@ -46,6 +50,86 @@ type ApprovalRow = {
   riskLevel: "unlimited" | "high" | "normal";
   explorerUrl: string;
 };
+
+type ApprovalScanError = {
+  status: number;
+  code: string;
+  message: string;
+  hint?: string;
+};
+
+function createRequestId() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function getRpcLabel() {
+  try {
+    const url = new URL(mainnetRpcUrl);
+
+    if (url.pathname.startsWith("/v2/")) {
+      return `${url.origin}/v2/[redacted]`;
+    }
+
+    return url.origin;
+  } catch {
+    return "configured mainnet RPC";
+  }
+}
+
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return String(error);
+}
+
+function sanitizeLogMessage(message: string) {
+  return message
+    .replace(/https:\/\/[^/\s"]+\/v2\/[^\s"]+/g, (match) => {
+      const url = new URL(match);
+      return `${url.origin}/v2/[redacted]`;
+    })
+    .replace(/apikey=[^&\s"]+/gi, "apikey=[redacted]");
+}
+
+function normalizeApprovalScanError(error: unknown): ApprovalScanError {
+  const message = getErrorMessage(error);
+
+  if (
+    /eth_getLogs/i.test(message) &&
+    /(block range|range should work|free tier|up to \d+ block)/i.test(message)
+  ) {
+    return {
+      status: 502,
+      code: "RPC_LOG_RANGE_LIMIT",
+      message:
+        "Approval scan failed because the Ethereum RPC rejected the log scan range.",
+      hint: `Reduce APPROVALS_LOOKBACK_BLOCKS (currently ${safeApprovalsLookbackBlocks}) or configure an indexed/paid provider for broad approval scans.`,
+    };
+  }
+
+  if (
+    /(network|timeout|TLS|ECONNRESET|ENOTFOUND|fetch failed|socket disconnected)/i.test(
+      message,
+    )
+  ) {
+    return {
+      status: 502,
+      code: "RPC_UNAVAILABLE",
+      message:
+        "Approval scan failed because the Ethereum RPC provider is currently unreachable.",
+      hint: "Check MAINNET_RPC_URL or NEXT_PUBLIC_MAINNET_RPC_URL and retry.",
+    };
+  }
+
+  return {
+    status: 500,
+    code: "APPROVAL_SCAN_FAILED",
+    message: "Approval scan failed unexpectedly.",
+    hint: "Check the server log entry with the returned requestId for details.",
+  };
+}
 
 function getRiskLevel(allowance: bigint, formattedAllowance: number) {
   if (allowance >= unlimitedThreshold) {
@@ -91,18 +175,42 @@ export async function GET(
   { params }: { params: Promise<{ address: string }> },
 ) {
   const { address } = await params;
+  const requestId = createRequestId();
 
   if (!isAddress(address)) {
-    return NextResponse.json({ error: "Invalid address format" }, { status: 400 });
+    console.warn("[approvals.scan] invalid address", { requestId, address });
+    return NextResponse.json(
+      {
+        error: "Invalid address format",
+        code: "INVALID_ADDRESS",
+        requestId,
+      },
+      { status: 400 },
+    );
   }
 
   try {
     const owner = getAddress(address);
+    console.info("[approvals.scan] start", {
+      requestId,
+      owner,
+      rpc: getRpcLabel(),
+      lookbackBlocks: safeApprovalsLookbackBlocks,
+      maxApprovalsToScan,
+    });
+
     const latestBlock = await publicClient.getBlockNumber();
     const fromBlock =
-      latestBlock > BigInt(approvalsLookbackBlocks)
-        ? latestBlock - BigInt(approvalsLookbackBlocks)
+      latestBlock > BigInt(safeApprovalsLookbackBlocks)
+        ? latestBlock - BigInt(safeApprovalsLookbackBlocks)
         : BigInt(0);
+
+    console.info("[approvals.scan] fetching logs", {
+      requestId,
+      owner,
+      fromBlock: fromBlock.toString(),
+      toBlock: latestBlock.toString(),
+    });
 
     const logs = await publicClient.getLogs({
       event: approvalEvent,
@@ -111,6 +219,12 @@ export async function GET(
       args: {
         owner,
       },
+    });
+
+    console.info("[approvals.scan] logs fetched", {
+      requestId,
+      owner,
+      logCount: logs.length,
     });
 
     const latestApprovals = new Map<string, { tokenAddress: Address; spender: Address }>();
@@ -176,6 +290,15 @@ export async function GET(
         return riskWeight[b.riskLevel] - riskWeight[a.riskLevel];
       });
 
+    console.info("[approvals.scan] complete", {
+      requestId,
+      owner,
+      approvals: rows.length,
+      unlimited: rows.filter((item) => item.riskLevel === "unlimited").length,
+      high: rows.filter((item) => item.riskLevel === "high").length,
+      normal: rows.filter((item) => item.riskLevel === "normal").length,
+    });
+
     return NextResponse.json({
       address: owner,
       scannedFromBlock: fromBlock.toString(),
@@ -189,11 +312,27 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("Failed to scan approvals:", error);
+    const normalizedError = normalizeApprovalScanError(error);
+    const rawMessage = getErrorMessage(error);
+
+    console.error("[approvals.scan] failed", {
+      requestId,
+      code: normalizedError.code,
+      status: normalizedError.status,
+      rpc: getRpcLabel(),
+      lookbackBlocks: safeApprovalsLookbackBlocks,
+      message: sanitizeLogMessage(rawMessage),
+    });
 
     return NextResponse.json(
-      { error: "Failed to scan approvals" },
-      { status: 500 },
+      {
+        error: normalizedError.message,
+        message: normalizedError.message,
+        hint: normalizedError.hint,
+        code: normalizedError.code,
+        requestId,
+      },
+      { status: normalizedError.status },
     );
   }
 }

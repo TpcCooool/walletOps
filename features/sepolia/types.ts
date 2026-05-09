@@ -40,12 +40,14 @@ export type ContractSnapshot = {
   address: string;
   chainId: number;
   network: string;
+  nativeCurrency: string;
   balanceWei: string;
   balanceEth: string;
   bytecodeSize: number;
   hasBytecode: boolean;
   transactionCount: number;
   explorerUrl: string;
+  explorerName: string;
 };
 
 export type EventLog = {
