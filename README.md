@@ -12,7 +12,10 @@ Use your own Sepolia RPC URL for `SEPOLIA_RPC_URL` and
 `NEXT_PUBLIC_SEPOLIA_RPC_URL`. Set `ETHERSCAN_API_KEY` to load recent wallet
 transactions on the Transactions page. If your network cannot reach Etherscan
 directly, set `ETHERSCAN_PROXY_URL` to a local HTTP proxy or point
-`ETHERSCAN_API_URL` at your Etherscan V2 API gateway. Add
+`ETHERSCAN_API_URL` at your Etherscan V2 API gateway. The dashboard defaults
+Etherscan requests to Ethereum mainnet with `ETHERSCAN_CHAIN_ID=1` and paces
+server-side Etherscan requests with `ETHERSCAN_MIN_INTERVAL_MS=550` to stay
+inside the free-tier rate limit. Add
 `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` only when you want WalletConnect support;
 without it the app uses injected browser wallets only.
 

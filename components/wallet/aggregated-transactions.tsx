@@ -5,7 +5,7 @@ import { useWalletStore } from "@/lib/store/use-wallet-store";
 import { internalApi } from "@/lib/api/client";
 import { useIsClient } from "@/hooks/use-is-client";
 import { shortAddress, formatDateTime } from "@/lib/format";
-import { ExternalLink, ArrowRight, ArrowDownLeft, ArrowUpRight } from "lucide-react";
+import { ExternalLink, ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { formatEther } from "viem";
 
 type EtherscanTransaction = {
@@ -25,11 +25,29 @@ type WalletTxData = {
   transactions: EtherscanTransaction[];
 };
 
+type WalletTxLoadFailure = {
+  address: string;
+  label: string;
+  message: string;
+};
+
 type AggregatedTx = EtherscanTransaction & {
   walletAddress: string;
   walletLabel: string;
   isOutbound: boolean;
 };
+
+function getErrorMessage(error: unknown) {
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+
+    if (typeof message === "string" && message) {
+      return message;
+    }
+  }
+
+  return "Failed to fetch transactions";
+}
 
 export function AggregatedTransactions() {
   const isClient = useIsClient();
@@ -37,28 +55,63 @@ export function AggregatedTransactions() {
   const [data, setData] = useState<WalletTxData[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [failedWallets, setFailedWallets] = useState<WalletTxLoadFailure[]>([]);
 
   useEffect(() => {
-    if (!isClient || wallets.length === 0) return;
+    if (!isClient) return;
+
+    if (wallets.length === 0) return;
+
+    let isCancelled = false;
 
     const fetchTxs = async () => {
       setIsLoading(true);
       setError("");
-      try {
-        const promises = wallets.map((w) =>
-          internalApi.get(`/wallets/${w.address}/transactions`).then(res => res as unknown as WalletTxData)
+      setFailedWallets([]);
+
+      const results: WalletTxData[] = [];
+      const failures: WalletTxLoadFailure[] = [];
+
+      for (const wallet of wallets) {
+        try {
+          const walletData = await internalApi.get(
+            `/wallets/${wallet.address}/transactions`,
+          );
+          results.push(walletData as unknown as WalletTxData);
+        } catch (err: unknown) {
+          failures.push({
+            address: wallet.address,
+            label: wallet.label,
+            message: getErrorMessage(err),
+          });
+        }
+      }
+
+      if (isCancelled) {
+        return;
+      }
+
+      setData(results);
+      setFailedWallets(failures);
+
+      if (failures.length > 0) {
+        setError(
+          `Failed to fetch transactions for ${failures.length} wallet${
+            failures.length === 1 ? "" : "s"
+          }.`,
         );
-        const results = await Promise.all(promises);
-        setData(results);
-      } catch (err: unknown) {
-        console.error(err);
-        setError("Failed to fetch some transactions.");
-      } finally {
+      }
+
+      if (!isCancelled) {
         setIsLoading(false);
       }
     };
 
     fetchTxs();
+
+    return () => {
+      isCancelled = true;
+    };
   }, [isClient, wallets]);
 
   if (!isClient) return null;
@@ -92,7 +145,18 @@ export function AggregatedTransactions() {
 
   return (
     <div className="space-y-6">
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && (
+        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+          <p>{error}</p>
+          {failedWallets.length > 0 && (
+            <p className="mt-1 text-xs">
+              {failedWallets
+                .map((wallet) => `${wallet.label} (${shortAddress(wallet.address)})`)
+                .join(", ")}
+            </p>
+          )}
+        </div>
+      )}
       
       <div className="rounded-xl border border-black/10 bg-white shadow-sm dark:border-white/10 dark:bg-[#0f151d]">
         <div className="overflow-x-auto">
