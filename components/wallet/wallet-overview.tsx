@@ -6,6 +6,7 @@ import { useBlockNumber, useGasPrice, useAccount } from "wagmi";
 import { formatGwei } from "viem";
 import { Wallet, Activity, Database, Zap } from "lucide-react";
 import Link from "next/link";
+import { QuickTransfer } from "@/components/wallet/quick-transfer";
 
 export function WalletOverview() {
   const isClient = useIsClient();
@@ -88,6 +89,11 @@ export function WalletOverview() {
           </div>
           <div className="mt-4 text-sm font-medium text-[#1d4ed8] dark:text-[#3b82f6]">Go to Tokens →</div>
         </Link>
+      </div>
+
+      {/* Quick Actions (Write) */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <QuickTransfer />
       </div>
     </div>
   );
