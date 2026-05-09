@@ -1,5 +1,6 @@
 import { getSepoliaLogs, sepoliaClient } from "@/lib/sepolia";
 import { corsJson, corsPreflight } from "@/lib/api/cors";
+import { createRequestId } from "@/lib/api/response";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,7 @@ export async function OPTIONS(request: Request) {
 }
 
 export async function GET(request: Request) {
+  const requestId = createRequestId();
   try {
     const url = new URL(request.url);
     const address = url.searchParams.get("address") ?? undefined;
@@ -30,8 +32,11 @@ export async function GET(request: Request) {
       return corsJson(
         request,
         {
-          error:
+          requestId,
+          code: "MISSING_ADDRESS",
+          message:
             "Contract address is required for Sepolia log queries. Broad all-contract log scans are too large for this RPC provider.",
+          hint: "Pass ?address=0x... and optionally fromBlock/toBlock.",
         },
         { status: 400 },
       );
@@ -50,7 +55,11 @@ export async function GET(request: Request) {
     if (toBlock < fromBlock) {
       return corsJson(
         request,
-        { error: "toBlock must be greater than or equal to fromBlock" },
+        {
+          requestId,
+          code: "INVALID_BLOCK_RANGE",
+          message: "toBlock must be greater than or equal to fromBlock.",
+        },
         { status: 400 },
       );
     }
@@ -58,7 +67,12 @@ export async function GET(request: Request) {
     if (toBlock - fromBlock > maxBlockRange) {
       return corsJson(
         request,
-        { error: "Block range is limited to 1000 blocks per request" },
+        {
+          requestId,
+          code: "BLOCK_RANGE_TOO_WIDE",
+          message: "Block range is limited to 1000 blocks per request.",
+          hint: "Split the query into smaller block windows.",
+        },
         { status: 400 },
       );
     }
@@ -66,6 +80,7 @@ export async function GET(request: Request) {
     const logs = await getSepoliaLogs({ address, fromBlock, toBlock });
 
     return corsJson(request, {
+      requestId,
       chainId: 11155111,
       fromBlock: fromBlock.toString(),
       toBlock: toBlock.toString(),
@@ -76,7 +91,10 @@ export async function GET(request: Request) {
     return corsJson(
       request,
       {
-        error: getRpcErrorMessage(error),
+        requestId,
+        code: "SEPOLIA_EVENTS_QUERY_FAILED",
+        message: getRpcErrorMessage(error),
+        hint: "Narrow the block range or use a more capable indexed provider.",
       },
       { status: 400 },
     );

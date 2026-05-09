@@ -1,18 +1,25 @@
 import { NextResponse } from "next/server";
 import { isAddress } from "viem";
 import { etherscanApi } from "@/lib/api/server";
+import { apiError, createRequestId } from "@/lib/api/response";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ address: string }> }
 ) {
+  const requestId = createRequestId();
   const resolvedParams = await params;
   const address = resolvedParams.address;
 
   if (!isAddress(address)) {
-    return NextResponse.json(
-      { error: "Invalid address format" },
-      { status: 400 }
+    return apiError(
+      {
+        code: "INVALID_ADDRESS",
+        message: "Invalid address format.",
+        hint: "Use a checksummed EVM wallet address.",
+        requestId,
+      },
+      400,
     );
   }
 
@@ -31,7 +38,7 @@ export async function GET(
     });
 
     if (response.data.status === "0" && response.data.message === "No transactions found") {
-      return NextResponse.json({ address, transactions: [] });
+      return NextResponse.json({ requestId, address, transactions: [] });
     }
 
     if (response.data.status !== "1") {
@@ -39,14 +46,20 @@ export async function GET(
     }
 
     return NextResponse.json({
+      requestId,
       address,
       transactions: response.data.result,
     });
   } catch (error) {
-    console.error("Failed to fetch transactions:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch transactions" },
-      { status: 500 }
+    console.error("[wallet.transactions] failed", { requestId, address, error });
+    return apiError(
+      {
+        code: "TXS_FETCH_FAILED",
+        message: "Failed to fetch transactions.",
+        hint: "Verify ETHERSCAN_API_KEY and increase ETHERSCAN_MIN_INTERVAL_MS if needed.",
+        requestId,
+      },
+      500,
     );
   }
 }

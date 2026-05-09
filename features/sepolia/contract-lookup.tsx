@@ -5,7 +5,7 @@ import { FormEvent, useState } from "react";
 import { FileSearch, ShieldCheck } from "lucide-react";
 import { isAddress } from "viem";
 import { useChainId } from "wagmi";
-import { mainnet, sepolia } from "wagmi/chains";
+import { arbitrum, base, mainnet, sepolia } from "wagmi/chains";
 import { DataCard } from "@/components/ui/data-card";
 import { getContractSnapshot } from "@/features/sepolia/api";
 import type { ContractSnapshot } from "@/features/sepolia/types";
@@ -13,6 +13,8 @@ import type { ContractSnapshot } from "@/features/sepolia/types";
 const lookupChains = {
   [mainnet.id]: mainnet,
   [sepolia.id]: sepolia,
+  [base.id]: base,
+  [arbitrum.id]: arbitrum,
 } as const;
 
 function getLookupChain(chainId: number) {

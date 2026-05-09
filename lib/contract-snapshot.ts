@@ -6,7 +6,7 @@ import {
   isAddress,
   type Address,
 } from "viem";
-import { mainnet, sepolia } from "viem/chains";
+import { arbitrum, base, mainnet, sepolia } from "viem/chains";
 
 const mainnetRpcUrl =
   process.env.MAINNET_RPC_URL?.trim() ||
@@ -18,6 +18,16 @@ const sepoliaRpcUrl =
   process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL?.trim() ||
   sepolia.rpcUrls.default.http[0];
 
+const baseRpcUrl =
+  process.env.BASE_RPC_URL?.trim() ||
+  process.env.NEXT_PUBLIC_BASE_RPC_URL?.trim() ||
+  base.rpcUrls.default.http[0];
+
+const arbitrumRpcUrl =
+  process.env.ARBITRUM_RPC_URL?.trim() ||
+  process.env.NEXT_PUBLIC_ARBITRUM_RPC_URL?.trim() ||
+  arbitrum.rpcUrls.default.http[0];
+
 const contractLookupChains = {
   [mainnet.id]: {
     chain: mainnet,
@@ -27,6 +37,14 @@ const contractLookupChains = {
     chain: sepolia,
     rpcUrl: sepoliaRpcUrl,
   },
+  [base.id]: {
+    chain: base,
+    rpcUrl: baseRpcUrl,
+  },
+  [arbitrum.id]: {
+    chain: arbitrum,
+    rpcUrl: arbitrumRpcUrl,
+  },
 } as const;
 
 export type ContractLookupChainId = keyof typeof contractLookupChains;
@@ -34,7 +52,12 @@ export type ContractLookupChainId = keyof typeof contractLookupChains;
 export function assertContractLookupChainId(chainIdValue: string | number) {
   const chainId = Number(chainIdValue);
 
-  if (chainId !== mainnet.id && chainId !== sepolia.id) {
+  if (
+    chainId !== mainnet.id &&
+    chainId !== sepolia.id &&
+    chainId !== base.id &&
+    chainId !== arbitrum.id
+  ) {
     throw new Error("Unsupported contract lookup chain");
   }
 

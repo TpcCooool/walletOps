@@ -7,6 +7,9 @@ import { internalApi } from "@/lib/api/client";
 import { useIsClient } from "@/hooks/use-is-client";
 import { shortAddress, formatTokenAmount } from "@/lib/format";
 import { ExternalLink, ShieldAlert } from "lucide-react";
+import { erc20Abi } from "viem";
+import { mainnet } from "wagmi/chains";
+import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 
 type ApprovalRow = {
   tokenAddress: string;
@@ -16,11 +19,14 @@ type ApprovalRow = {
   allowanceRaw: string;
   allowanceFormatted: string;
   riskLevel: "unlimited" | "high" | "normal";
+  riskReason: string;
   explorerUrl: string;
 };
 
 type WalletApprovals = {
+  requestId?: string;
   address: string;
+  source?: "indexer+allowance" | "rpc_logs+allowance";
   approvals: ApprovalRow[];
   summary: {
     total: number;
@@ -42,6 +48,15 @@ export default function ApprovalsPage() {
   const [data, setData] = useState<WalletApprovals[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [revokeTarget, setRevokeTarget] = useState<{
+    tokenAddress: string;
+    spender: string;
+  } | null>(null);
+  const { writeContractAsync, data: revokeHash, isPending: isRevoking } =
+    useWriteContract();
+  const { isLoading: isWaitingRevoke } = useWaitForTransactionReceipt({
+    hash: revokeHash,
+  });
 
   useEffect(() => {
     if (!isClient || wallets.length === 0) return;
@@ -84,6 +99,27 @@ export default function ApprovalsPage() {
       { total: 0, unlimited: 0, high: 0, normal: 0 },
     );
   }, [data]);
+
+  async function handleRevoke(tokenAddress: string, spender: string) {
+    try {
+      setError("");
+      setRevokeTarget({ tokenAddress, spender });
+      await writeContractAsync({
+        chainId: mainnet.id,
+        address: tokenAddress as `0x${string}`,
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [spender as `0x${string}`, BigInt(0)],
+      });
+    } catch (revokeError) {
+      const message =
+        revokeError instanceof Error
+          ? revokeError.message
+          : "Failed to submit revoke transaction.";
+      setError(message);
+      setRevokeTarget(null);
+    }
+  }
 
   if (!isClient) return null;
 
@@ -157,6 +193,12 @@ export default function ApprovalsPage() {
                       <p className="font-medium">{shortAddress(wallet.address)}</p>
                     </div>
                     <div className="flex gap-2 text-xs text-muted-foreground">
+                      <span>
+                        Source{" "}
+                        {wallet.source === "indexer+allowance"
+                          ? "Indexer + current allowance"
+                          : "RPC logs + current allowance"}
+                      </span>
                       <span>Unlimited {wallet.summary.unlimited}</span>
                       <span>High {wallet.summary.high}</span>
                       <span>Normal {wallet.summary.normal}</span>
@@ -175,6 +217,8 @@ export default function ApprovalsPage() {
                             <th className="px-6 py-3 font-medium">Spender</th>
                             <th className="px-6 py-3 font-medium">Allowance</th>
                             <th className="px-6 py-3 font-medium">Risk</th>
+                            <th className="px-6 py-3 font-medium">Reason</th>
+                            <th className="px-6 py-3 text-right font-medium">Action</th>
                             <th className="px-6 py-3 text-right font-medium">Link</th>
                           </tr>
                         </thead>
@@ -201,6 +245,30 @@ export default function ApprovalsPage() {
                                 >
                                   {approval.riskLevel}
                                 </span>
+                              </td>
+                              <td className="px-6 py-4 text-xs text-foreground/70">
+                                {approval.riskReason}
+                              </td>
+                              <td className="px-6 py-4 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleRevoke(
+                                      approval.tokenAddress,
+                                      approval.spender,
+                                    )
+                                  }
+                                  disabled={isRevoking || isWaitingRevoke}
+                                  className="rounded-md border border-black/10 px-3 py-1.5 text-xs font-medium transition hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:hover:bg-white/[0.06]"
+                                >
+                                  {revokeTarget?.tokenAddress ===
+                                    approval.tokenAddress &&
+                                  revokeTarget?.spender === approval.spender
+                                    ? isRevoking || isWaitingRevoke
+                                      ? "Revoking..."
+                                      : "Submitted"
+                                    : "Revoke"}
+                                </button>
                               </td>
                               <td className="px-6 py-4 text-right">
                                 <a

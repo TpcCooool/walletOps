@@ -3,6 +3,21 @@ import { mainnetChains, testnetChains, type SupportedChain } from "@/lib/chains"
 import { sepoliaConfig } from "@/lib/sepolia";
 
 export default function SettingsPage() {
+  const corsAllowedOrigins =
+    process.env.CORS_ALLOWED_ORIGINS?.trim() || "(not set, wildcard *)";
+  const etherscanMinIntervalMs =
+    process.env.ETHERSCAN_MIN_INTERVAL_MS?.trim() || "550 (default)";
+  const hasPublicMainnetRpc = Boolean(
+    process.env.NEXT_PUBLIC_MAINNET_RPC_URL?.trim(),
+  );
+  const hasPublicSepoliaRpc = Boolean(
+    process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL?.trim(),
+  );
+  const hasPublicBaseRpc = Boolean(process.env.NEXT_PUBLIC_BASE_RPC_URL?.trim());
+  const hasPublicArbitrumRpc = Boolean(
+    process.env.NEXT_PUBLIC_ARBITRUM_RPC_URL?.trim(),
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -30,6 +45,50 @@ export default function SettingsPage() {
             </p>
             <p className="mt-2 font-mono text-sm">SEPOLIA_RPC_URL</p>
           </div>
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-amber-300/60 bg-amber-50/60 p-5 shadow-sm dark:border-amber-400/30 dark:bg-amber-950/20">
+        <h2 className="text-base font-semibold">RPC Key Risk & Provider Guardrails</h2>
+        <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-foreground/80">
+          <li>
+            `NEXT_PUBLIC_*_RPC_URL` 会暴露给浏览器，若 URL 内含 provider key，任何访客都能提取并滥用。
+          </li>
+          <li>
+            生产建议：优先使用服务端私有 `*_RPC_URL`，并在 provider 侧配置域名白名单、QPS 限流和告警。
+          </li>
+          <li>
+            Etherscan 调用最小间隔（`ETHERSCAN_MIN_INTERVAL_MS`）：{etherscanMinIntervalMs} ms。
+          </li>
+          <li>
+            API CORS 白名单（`CORS_ALLOWED_ORIGINS`）：{corsAllowedOrigins}。
+          </li>
+        </ul>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <StatusItem
+            label="Public Mainnet RPC"
+            active={hasPublicMainnetRpc}
+            activeText="Configured"
+            inactiveText="Not configured"
+          />
+          <StatusItem
+            label="Public Sepolia RPC"
+            active={hasPublicSepoliaRpc}
+            activeText="Configured"
+            inactiveText="Not configured"
+          />
+          <StatusItem
+            label="Public Base RPC"
+            active={hasPublicBaseRpc}
+            activeText="Configured"
+            inactiveText="Not configured"
+          />
+          <StatusItem
+            label="Public Arbitrum RPC"
+            active={hasPublicArbitrumRpc}
+            activeText="Configured"
+            inactiveText="Not configured"
+          />
         </div>
       </section>
     </div>
@@ -87,5 +146,34 @@ function ChainSection({
         ))}
       </div>
     </section>
+  );
+}
+
+function StatusItem({
+  label,
+  active,
+  activeText,
+  inactiveText,
+}: {
+  label: string;
+  active: boolean;
+  activeText: string;
+  inactiveText: string;
+}) {
+  return (
+    <div className="rounded-md border border-black/10 px-4 py-3 dark:border-white/10">
+      <p className="text-xs font-semibold uppercase text-foreground/55">{label}</p>
+      <p className="mt-1 text-sm">
+        <span
+          className={
+            active
+              ? "rounded bg-amber-100 px-2 py-1 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+              : "rounded bg-emerald-100 px-2 py-1 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+          }
+        >
+          {active ? activeText : inactiveText}
+        </span>
+      </p>
+    </div>
   );
 }

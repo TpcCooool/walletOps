@@ -1,18 +1,25 @@
 import { NextResponse } from "next/server";
 import { isAddress } from "viem";
 import { etherscanApi } from "@/lib/api/server";
+import { apiError, createRequestId } from "@/lib/api/response";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ address: string }> }
 ) {
+  const requestId = createRequestId();
   const resolvedParams = await params;
   const address = resolvedParams.address;
 
   if (!isAddress(address)) {
-    return NextResponse.json(
-      { error: "Invalid address format" },
-      { status: 400 }
+    return apiError(
+      {
+        code: "INVALID_ADDRESS",
+        message: "Invalid address format.",
+        hint: "Use a checksummed EVM wallet address.",
+        requestId,
+      },
+      400,
     );
   }
 
@@ -61,14 +68,20 @@ export async function GET(
     const validTokens = results.filter(Boolean);
 
     return NextResponse.json({
+      requestId,
       address,
       tokens: validTokens,
     });
   } catch (error) {
-    console.error("Failed to fetch token balances:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch token balances" },
-      { status: 500 }
+    console.error("[wallet.tokens] failed", { requestId, address, error });
+    return apiError(
+      {
+        code: "TOKENS_FETCH_FAILED",
+        message: "Failed to fetch token balances.",
+        hint: "Check ETHERSCAN_API_KEY and provider rate limits.",
+        requestId,
+      },
+      500,
     );
   }
 }

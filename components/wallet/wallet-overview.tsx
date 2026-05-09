@@ -2,7 +2,7 @@
 
 import { useWalletStore } from "@/lib/store/use-wallet-store";
 import { useIsClient } from "@/hooks/use-is-client";
-import { useBlockNumber, useGasPrice } from "wagmi";
+import { useBlockNumber, useGasPrice, useAccount } from "wagmi";
 import { formatGwei } from "viem";
 import { Wallet, Activity, Database, Zap } from "lucide-react";
 import Link from "next/link";
@@ -11,9 +11,12 @@ export function WalletOverview() {
   const isClient = useIsClient();
   const { wallets } = useWalletStore();
   
-  // Get chain status (using mainnet by default via Wagmi)
+  // Get chain status
+  const { chain } = useAccount();
   const { data: blockNumber } = useBlockNumber({ watch: true, query: { enabled: isClient } });
   const { data: gasPrice } = useGasPrice({ query: { enabled: isClient } });
+
+  const networkName = chain?.name || "Ethereum Mainnet";
 
   if (!isClient) return null;
 
@@ -35,8 +38,8 @@ export function WalletOverview() {
             Network
           </div>
           <div className="mt-3 flex items-center gap-2 text-xl font-bold">
-            <span className="flex h-2.5 w-2.5 rounded-full bg-green-500"></span>
-            Ethereum Mainnet
+            <span className={`flex h-2.5 w-2.5 rounded-full ${chain ? 'bg-green-500' : 'bg-gray-400'}`}></span>
+            {networkName}
           </div>
         </div>
 
