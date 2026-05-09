@@ -2,7 +2,6 @@ import { getAbiItem, getAddress, isAddress, type Abi } from "viem";
 import { ProxyAgent, fetch as undiciFetch } from "undici";
 
 const defaultEtherscanApiUrl = "https://api.etherscan.io/v2/api";
-const sepoliaChainId = 11155111;
 const etherscanProxyUrl = process.env.ETHERSCAN_PROXY_URL?.trim();
 const etherscanProxyAgent = etherscanProxyUrl
   ? new ProxyAgent(etherscanProxyUrl)
@@ -22,7 +21,7 @@ type EtherscanAbiResponse =
 
 type GetContractAbiOptions = {
   address: string;
-  chainId?: number;
+  chainId: number;
   apiKey?: string;
   apiUrl?: string;
 };
@@ -42,7 +41,7 @@ export function normalizeContractAddress(address: string) {
 
 export async function getContractAbi({
   address: addressValue,
-  chainId = sepoliaChainId,
+  chainId,
   apiKey = process.env.ETHERSCAN_API_KEY?.trim(),
   apiUrl = process.env.ETHERSCAN_API_URL?.trim() ?? defaultEtherscanApiUrl,
 }: GetContractAbiOptions): Promise<Abi> {
