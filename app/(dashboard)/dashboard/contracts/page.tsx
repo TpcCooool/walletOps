@@ -5,9 +5,9 @@ export default function ContractsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Contracts"
-        title="Sepolia Contract Lookup"
-        description="Enter a Sepolia address and verify bytecode, ETH balance, nonce, and explorer status from live RPC data."
+        eyebrow="Contract Ops"
+        title="Contract Lookup"
+        description="Inspect contract addresses with live onchain reads. Validate bytecode, nonce, balance, and explorer metadata for testnet contract operations demos."
       />
 
       <ContractLookup />

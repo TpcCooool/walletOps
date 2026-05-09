@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
+import { FileSearch, ShieldCheck } from "lucide-react";
 import { isAddress } from "viem";
 import { DataCard } from "@/components/ui/data-card";
 import { getContractSnapshot } from "@/features/sepolia/api";
@@ -41,6 +42,27 @@ export function ContractLookup() {
 
   return (
     <section className="space-y-5 rounded-lg border border-black/10 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="rounded-lg border border-black/10 bg-black/[0.02] p-4 dark:border-white/10 dark:bg-white/[0.03]">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <FileSearch className="h-4 w-4 text-[#1d4ed8]" />
+            Lookup Scope
+          </div>
+          <p className="mt-2 text-sm text-foreground/65">
+            Current implementation queries Sepolia live RPC data. It is ideal for contract verification, nonce checks, and testnet deployment demos.
+          </p>
+        </div>
+        <div className="rounded-lg border border-black/10 bg-black/[0.02] p-4 dark:border-white/10 dark:bg-white/[0.03]">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <ShieldCheck className="h-4 w-4 text-[#1d4ed8]" />
+            What You Get
+          </div>
+          <p className="mt-2 text-sm text-foreground/65">
+            Bytecode presence, native balance, nonce, and direct explorer access for a fast contract ops workflow.
+          </p>
+        </div>
+      </div>
+
       <form
         onSubmit={handleSubmit}
         className="grid gap-3 lg:grid-cols-[1fr_auto]"
@@ -82,6 +104,7 @@ export function ContractLookup() {
             <DataCard
               label="Nonce"
               value={contract.transactionCount.toString()}
+              helper="Current transaction count"
             />
           </div>
           <div className="flex flex-wrap gap-2">

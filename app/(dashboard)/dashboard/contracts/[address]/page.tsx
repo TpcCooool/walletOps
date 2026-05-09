@@ -23,9 +23,9 @@ export default async function ContractDetailPage({
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={contract.network}
+        eyebrow="Contract Detail"
         title={contract.address}
-        description="This detail page reads live Sepolia contract state directly from RPC."
+        description={`Live ${contract.network} contract state read directly from RPC for contract operations inspection.`}
       />
 
       <section className="grid gap-4 lg:grid-cols-3">
