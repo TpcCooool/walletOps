@@ -9,7 +9,7 @@ function buildLoginRedirectUrl(request: NextRequest) {
   return target;
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   if (!hasSupabaseEnv()) {
     return NextResponse.next();
   }
