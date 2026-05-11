@@ -1,55 +1,53 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# WalletOps Console
+
+WalletOps Console is a multi-wallet asset and risk management dashboard built for Web3 teams. It provides a non-custodial, read-only interface to monitor wallet balances, aggregate token portfolios, track recent transactions, scan for token approval risks, and inspect smart contracts across multiple EVM chains.
+
+This project is built with Next.js App Router, Wagmi, Viem, and Tailwind CSS.
+
+## Key Features
+
+- **Multi-Wallet Watchlist**: Add and track multiple EVM addresses locally (via Zustand persist) without requiring private keys or wallet connections.
+- **Asset Aggregation**: View aggregated ERC20 token balances and valuations across all watched wallets.
+- **Risk Scanner**: Automatically scans for ERC20 `Approval` events and cross-checks current allowances to highlight unlimited or high-risk spending permissions. Supports revoking via connected wallet.
+- **Transaction History**: Unified view of recent transactions across the watchlist using Etherscan APIs.
+- **Contract Ops**: Inspect contract bytecode, nonce, and balance directly from the RPC.
 
 ## Getting Started
 
-Create a local environment file before starting the app:
+1. Create a local environment file:
 
 ```bash
 cp .env.example .env.local
 ```
 
-Use your own Sepolia RPC URL for `SEPOLIA_RPC_URL` and
-`NEXT_PUBLIC_SEPOLIA_RPC_URL`. Set `ETHERSCAN_API_KEY` to load recent wallet
-transactions on the Transactions page. If your network cannot reach Etherscan
-directly, set `ETHERSCAN_PROXY_URL` to a local HTTP proxy or point
-`ETHERSCAN_API_URL` at your Etherscan V2 API gateway. The dashboard defaults
-Etherscan requests to Ethereum mainnet with `ETHERSCAN_CHAIN_ID=1` and paces
-server-side Etherscan requests with `ETHERSCAN_MIN_INTERVAL_MS=550` to stay
-inside the free-tier rate limit. Add
-`NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` only when you want WalletConnect support;
-without it the app uses injected browser wallets only.
+2. Configure your environment variables:
+- Add an `ETHERSCAN_API_KEY` to enable transaction history fetching.
+- Set up RPC URLs (e.g., `NEXT_PUBLIC_MAINNET_RPC_URL`) for reliable chain reads.
 
-See `docs/rpc-setup.md` for the Chainstack Sepolia RPC setup guide.
-
-First, run the development server:
+3. Run the development server:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# or yarn dev / pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Project Structure
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+See [`docs/project-structure.md`](./docs/project-structure.md) for a detailed breakdown of the codebase architecture and route ownership.
 
-## Learn More
+## Tech Stack
 
-To learn more about Next.js, take a look at the following resources:
+- **Framework**: [Next.js 14](https://nextjs.org/) (App Router, Server Components, API Routes)
+- **Web3**: [Wagmi](https://wagmi.sh/), [Viem](https://viem.sh/), [RainbowKit](https://www.rainbowkit.com/)
+- **State Management**: [Zustand](https://github.com/pmndrs/zustand)
+- **Styling**: [Tailwind CSS](https://tailwindcss.com/), [Lucide Icons](https://lucide.dev/)
+- **API Handling**: Axios (with server-side proxy support via `https-proxy-agent`)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Future Roadmap
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Supabase Auth & DB Integration for cloud-synced watchlists
+- ENS Resolution for watched addresses
+- Vercel Edge Functions caching for API responses
+- Broader multi-chain support (Arbitrum, Optimism, Base)
