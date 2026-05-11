@@ -1,5 +1,5 @@
 import { PageHeader } from "@/components/ui/page-header";
-import { ContractLookup } from "@/features/sepolia/contract-lookup";
+import { ContractLookup } from "@/features/contract-ops/contract-lookup";
 
 export default function ContractsPage() {
   return (

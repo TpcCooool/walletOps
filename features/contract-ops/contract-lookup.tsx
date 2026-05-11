@@ -7,8 +7,8 @@ import { isAddress } from "viem";
 import { useChainId } from "wagmi";
 import { arbitrum, base, mainnet, sepolia } from "wagmi/chains";
 import { DataCard } from "@/components/ui/data-card";
-import { getContractSnapshot } from "@/features/sepolia/api";
-import type { ContractSnapshot } from "@/features/sepolia/types";
+import { getContractSnapshot } from "@/features/contract-ops/api";
+import type { ContractSnapshot } from "@/features/contract-ops/types";
 
 const lookupChains = {
   [mainnet.id]: mainnet,

@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 import { useAccount, useChainId, useSwitchChain } from "wagmi";
 import { DataCard } from "@/components/ui/data-card";
 import { StatCard } from "@/components/ui/stat-card";
-import { getNetworkSnapshot, getWalletSnapshot } from "@/features/sepolia/api";
+import { getNetworkSnapshot, getWalletSnapshot } from "@/features/contract-ops/api";
 import type {
   NetworkSnapshot,
   WalletSnapshot,
-} from "@/features/sepolia/types";
+} from "@/features/contract-ops/types";
 import { shortAddress } from "@/lib/format";
 import { useIsClient } from "@/hooks/use-is-client";
 
@@ -146,5 +146,4 @@ function ChainOverviewInner() {
   );
 }
 
-// Backward compat alias
-export const SepoliaOverview = ChainOverview;
+

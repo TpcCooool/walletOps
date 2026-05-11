@@ -6,12 +6,12 @@ import { DataCard } from "@/components/ui/data-card";
 import {
   getWalletSnapshot,
   getWalletTransactions,
-} from "@/features/sepolia/api";
+} from "@/features/contract-ops/api";
 import type {
   WalletSnapshot,
   WalletTransaction,
   WalletTransactionsSnapshot,
-} from "@/features/sepolia/types";
+} from "@/features/contract-ops/types";
 import { useIsClient } from "@/hooks/use-is-client";
 import { shortAddress } from "@/lib/format";
 

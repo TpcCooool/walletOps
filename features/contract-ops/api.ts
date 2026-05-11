@@ -4,7 +4,7 @@ import type {
   NetworkSnapshot,
   WalletSnapshot,
   WalletTransactionsSnapshot,
-} from "@/features/sepolia/types";
+} from "@/features/contract-ops/types";
 
 async function getJson<T extends object>(url: string): Promise<T> {
   const response = await fetch(url, {

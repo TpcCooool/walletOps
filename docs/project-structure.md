@@ -18,8 +18,6 @@ app/
       contracts/page.tsx           # /dashboard/contracts
       contracts/[address]/page.tsx # /dashboard/contracts/:address
       transactions/page.tsx        # /dashboard/transactions
-      events/page.tsx              # /dashboard/events
-      analytics/page.tsx           # /dashboard/analytics
       settings/page.tsx            # /dashboard/settings
 
 components/
@@ -31,12 +29,10 @@ config/
   navigation.ts
 
 features/
-  sepolia/
+  contract-ops/
     api.ts
     contract-lookup.tsx
-    event-log-search.tsx
-    network-analytics.tsx
-    sepolia-overview.tsx
+    network-overview.tsx
     wallet-transactions.tsx
 
 contracts/
@@ -57,16 +53,12 @@ Page ownership:
 - `contracts`: contract inventory, add/import flow, verification state.
 - `contracts/[address]`: ABI read/write panels, decoded events, permissions.
 - `transactions`: transaction queue, confirmations, failures, explorer links.
-- `events`: decoded event stream and alert subscriptions.
-- `analytics`: live Sepolia network metrics; indexed usage analytics can be
-  added after an indexer is configured.
 - `settings`: chain/RPC configuration, wallet settings, notification rules,
   explorer links, and testnet faucet links.
 
-Real Sepolia APIs:
+Real APIs:
 
-- `GET /api/sepolia/network`: latest block, gas price, chain ID, RPC host.
-- `GET /api/sepolia/wallet/:address`: wallet balance, nonce, explorer link.
-- `GET /api/sepolia/contracts/:address`: bytecode presence, bytecode size,
+- `GET /api/chains/[chainId]/network`: latest block, gas price, chain ID, RPC host.
+- `GET /api/chains/[chainId]/wallet/:address`: wallet balance, nonce, explorer link.
+- `GET /api/chains/[chainId]/contracts/:address`: bytecode presence, bytecode size,
   balance, nonce, explorer link.
-- `GET /api/sepolia/events`: logs by optional address and block range.
