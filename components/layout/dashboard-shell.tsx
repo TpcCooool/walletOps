@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ConnectWalletButton } from "@/components/wallet/connect-wallet-button";
 import { dashboardNavigation } from "@/config/navigation";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export function DashboardShell({
   children,
@@ -11,6 +13,44 @@ export function DashboardShell({
   children: React.ReactNode;
 }>) {
   const pathname = usePathname();
+  const router = useRouter();
+  const [userEmail, setUserEmail] = useState<string>("");
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const isSupabaseConfigured = useMemo(
+    () =>
+      Boolean(
+        process.env.NEXT_PUBLIC_SUPABASE_URL &&
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      ),
+    [],
+  );
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      return;
+    }
+
+    const supabase = createSupabaseBrowserClient();
+    void supabase.auth.getUser().then(({ data }) => {
+      setUserEmail(data.user?.email || "");
+    });
+  }, [isSupabaseConfigured]);
+
+  const handleLogout = async () => {
+    if (!isSupabaseConfigured) {
+      router.replace("/login");
+      return;
+    }
+
+    setIsLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      router.replace("/login");
+      router.refresh();
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#f7f8fa] text-[#111827] dark:bg-[#0b0f14] dark:text-[#f8fafc]">
@@ -73,7 +113,20 @@ export function DashboardShell({
                 );
               })}
             </nav>
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-2">
+              {userEmail ? (
+                <span className="hidden text-xs text-foreground/60 sm:inline">
+                  {userEmail}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                onClick={handleLogout}
+                disabled={isLoggingOut}
+                className="rounded-md border border-black/10 px-3 py-2 text-xs font-medium transition hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:hover:bg-white/[0.06]"
+              >
+                {isLoggingOut ? "退出中..." : "退出登录"}
+              </button>
               <ConnectWalletButton />
             </div>
           </div>
