@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { isAddress } from "viem";
 import { Copy, ExternalLink, Trash2, Plus } from "lucide-react";
 import { PageHeader } from "@/components/ui/page-header";
@@ -12,7 +12,8 @@ import { useChainId } from "wagmi";
 import { getSupportedChainById } from "@/lib/chains";
 
 export default function WalletsPage() {
-  const { wallets, addWallet, removeWallet } = useWalletStore();
+  const { wallets, addWallet, removeWallet, loadWallets, hasLoaded, isLoading, loadError } =
+    useWalletStore();
   const chainId = useChainId();
   const [newAddress, setNewAddress] = useState("");
   const [newLabel, setNewLabel] = useState("");
@@ -20,7 +21,14 @@ export default function WalletsPage() {
   const isClient = useIsClient();
   const explorerUrl = getSupportedChainById(chainId)?.explorerUrl;
 
-  const handleAddWallet = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (!isClient || hasLoaded) {
+      return;
+    }
+    void loadWallets();
+  }, [hasLoaded, isClient, loadWallets]);
+
+  const handleAddWallet = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
 
@@ -39,7 +47,12 @@ export default function WalletsPage() {
       return;
     }
 
-    addWallet(newAddress, newLabel || "Watch Wallet");
+    const created = await addWallet(newAddress, newLabel || "Watch Wallet");
+    if (!created) {
+      setError("Failed to add wallet. Please retry.");
+      return;
+    }
+
     setNewAddress("");
     setNewLabel("");
   };
@@ -101,10 +114,12 @@ export default function WalletsPage() {
         </div>
 
         <div className="overflow-x-auto">
-          {!isClient ? (
+          {!isClient || (isLoading && !hasLoaded) ? (
             <div className="p-8 text-center text-sm text-muted-foreground">
-              Loading watchlist...
+              Loading watchlist from cloud...
             </div>
+          ) : loadError ? (
+            <div className="p-8 text-center text-sm text-red-500">{loadError}</div>
           ) : wallets.length === 0 ? (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No wallets in your watchlist yet. Add one above to get started.
@@ -165,7 +180,7 @@ export default function WalletsPage() {
                           </button>
                         )}
                         <button
-                          onClick={() => removeWallet(wallet.address)}
+                          onClick={() => void removeWallet(wallet.address)}
                           className="rounded p-1.5 text-red-500/70 hover:bg-red-500/10 hover:text-red-500"
                           title="Remove Wallet"
                         >

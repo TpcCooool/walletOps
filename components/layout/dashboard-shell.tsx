@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ConnectWalletButton } from "@/components/wallet/connect-wallet-button";
 import { dashboardNavigation } from "@/config/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useWalletStore } from "@/lib/store/use-wallet-store";
 
 export function DashboardShell({
   children,
@@ -16,6 +17,7 @@ export function DashboardShell({
   const router = useRouter();
   const [userEmail, setUserEmail] = useState<string>("");
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const { loadWallets, clearWallets, hasLoaded } = useWalletStore();
   const isSupabaseConfigured = useMemo(
     () =>
       Boolean(
@@ -36,6 +38,13 @@ export function DashboardShell({
     });
   }, [isSupabaseConfigured]);
 
+  useEffect(() => {
+    if (!isSupabaseConfigured || hasLoaded) {
+      return;
+    }
+    void loadWallets();
+  }, [hasLoaded, isSupabaseConfigured, loadWallets]);
+
   const handleLogout = async () => {
     if (!isSupabaseConfigured) {
       router.replace("/login");
@@ -45,6 +54,7 @@ export function DashboardShell({
     setIsLoggingOut(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
+      clearWallets();
       router.replace("/login");
       router.refresh();
     } finally {
