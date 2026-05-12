@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
+import { hasSupabaseEnv, isEmailAllowed } from "@/lib/supabase/env";
 import { updateSupabaseSession } from "@/lib/supabase/middleware";
 
 function buildLoginRedirectUrl(request: NextRequest) {
@@ -23,6 +23,11 @@ export async function proxy(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  if (user?.email && !isEmailAllowed(user.email)) {
+    await supabase.auth.signOut();
+    return NextResponse.redirect(new URL("/login?error=email_not_allowed", request.url));
+  }
 
   if (isDashboardRoute && !user) {
     return NextResponse.redirect(buildLoginRedirectUrl(request));

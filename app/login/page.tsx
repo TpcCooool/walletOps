@@ -4,6 +4,38 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
+function parseCsv(value: string | undefined) {
+  return (value ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function isEmailAllowedOnClient(email: string) {
+  const allowedEmails = parseCsv(process.env.NEXT_PUBLIC_ALLOWED_EMAILS).map(
+    (value) => value.toLowerCase(),
+  );
+  const allowedDomains = parseCsv(
+    process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAINS,
+  ).map((value) => value.toLowerCase());
+
+  if (allowedEmails.length === 0 && allowedDomains.length === 0) {
+    return true;
+  }
+
+  const normalized = email.trim().toLowerCase();
+  if (allowedEmails.includes(normalized)) {
+    return true;
+  }
+
+  const atIndex = normalized.lastIndexOf("@");
+  if (atIndex === -1) {
+    return false;
+  }
+
+  return allowedDomains.includes(normalized.slice(atIndex + 1));
+}
+
 export default function LoginPage() {
   return (
     <Suspense fallback={<LoginPageFallback />}>
@@ -33,12 +65,18 @@ function LoginPageContent() {
 
   const isConfigured = Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
   );
 
   const nextPath = useMemo(() => {
     const value = searchParams.get("next");
     return value && value.startsWith("/") ? value : "/dashboard";
+  }, [searchParams]);
+
+  const loginError = useMemo(() => {
+    const value = searchParams.get("error");
+    return value ? value.toLowerCase() : "";
   }, [searchParams]);
 
   useEffect(() => {
@@ -47,8 +85,8 @@ function LoginPageContent() {
     }
 
     const supabase = createSupabaseBrowserClient();
-    void supabase.auth.getUser().then(({ data }) => {
-      if (data.user) {
+    void supabase.auth.getSession().then(({ data }) => {
+      if (data.session) {
         router.replace(nextPath);
       }
     });
@@ -66,6 +104,11 @@ function LoginPageContent() {
 
     if (!email) {
       setError("请输入邮箱地址。");
+      return;
+    }
+
+    if (!isEmailAllowedOnClient(email)) {
+      setError("该邮箱不在允许的登录范围内。");
       return;
     }
 
@@ -132,9 +175,14 @@ function LoginPageContent() {
         {!isConfigured && (
           <p className="mt-4 text-sm text-amber-600 dark:text-amber-300">
             请先在 `.env.local` 中配置 `NEXT_PUBLIC_SUPABASE_URL` 与
-            `NEXT_PUBLIC_SUPABASE_ANON_KEY`。
+            `NEXT_PUBLIC_SUPABASE_ANON_KEY`（或 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`）。
           </p>
         )}
+        {loginError === "email_not_allowed" ? (
+          <p className="mt-4 text-sm text-red-600">
+            该账号不在允许的登录范围内，请使用授权邮箱登录。
+          </p>
+        ) : null}
         {message && <p className="mt-4 text-sm text-emerald-600">{message}</p>}
         {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
       </section>

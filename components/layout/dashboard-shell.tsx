@@ -8,6 +8,38 @@ import { dashboardNavigation } from "@/config/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useWalletStore } from "@/lib/store/use-wallet-store";
 
+function parseCsv(value: string | undefined) {
+  return (value ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function isEmailAllowedOnClient(email: string) {
+  const allowedEmails = parseCsv(process.env.NEXT_PUBLIC_ALLOWED_EMAILS).map(
+    (value) => value.toLowerCase(),
+  );
+  const allowedDomains = parseCsv(
+    process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAINS,
+  ).map((value) => value.toLowerCase());
+
+  if (allowedEmails.length === 0 && allowedDomains.length === 0) {
+    return true;
+  }
+
+  const normalized = email.trim().toLowerCase();
+  if (allowedEmails.includes(normalized)) {
+    return true;
+  }
+
+  const atIndex = normalized.lastIndexOf("@");
+  if (atIndex === -1) {
+    return false;
+  }
+
+  return allowedDomains.includes(normalized.slice(atIndex + 1));
+}
+
 export function DashboardShell({
   children,
 }: Readonly<{
@@ -22,7 +54,8 @@ export function DashboardShell({
     () =>
       Boolean(
         process.env.NEXT_PUBLIC_SUPABASE_URL &&
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+          (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+            process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),
       ),
     [],
   );
@@ -33,10 +66,30 @@ export function DashboardShell({
     }
 
     const supabase = createSupabaseBrowserClient();
-    void supabase.auth.getUser().then(({ data }) => {
-      setUserEmail(data.user?.email || "");
+    void supabase.auth.getSession().then(({ data }) => {
+      const email = data.session?.user?.email || "";
+      setUserEmail(email);
     });
-  }, [isSupabaseConfigured]);
+
+    const { data } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        const email = session?.user?.email || "";
+        setUserEmail(email);
+        if (!email) {
+          clearWallets();
+        } else if (!isEmailAllowedOnClient(email)) {
+          void supabase.auth.signOut().finally(() => {
+            clearWallets();
+            router.replace("/login?error=email_not_allowed");
+          });
+        }
+      },
+    );
+
+    return () => {
+      data.subscription.unsubscribe();
+    };
+  }, [clearWallets, isSupabaseConfigured, router]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || hasLoaded) {
@@ -53,6 +106,8 @@ export function DashboardShell({
 
     setIsLoggingOut(true);
     try {
+      const supabase = createSupabaseBrowserClient();
+      await supabase.auth.signOut();
       await fetch("/api/auth/logout", { method: "POST" });
       clearWallets();
       router.replace("/login");

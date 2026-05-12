@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
+import { hasSupabaseEnv, isEmailAllowed } from "@/lib/supabase/env";
 
 function normalizeNextPath(rawValue: string | null) {
   if (!rawValue || !rawValue.startsWith("/") || rawValue.startsWith("//")) {
@@ -28,6 +28,15 @@ export async function GET(request: Request) {
 
   if (error) {
     return NextResponse.redirect(`${origin}/login`);
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (user?.email && !isEmailAllowed(user.email)) {
+    await supabase.auth.signOut();
+    return NextResponse.redirect(`${origin}/login?error=email_not_allowed`);
   }
 
   return NextResponse.redirect(`${origin}${nextPath}`);
