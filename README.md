@@ -43,7 +43,7 @@ See [`docs/project-structure.md`](./docs/project-structure.md) for a detailed br
 - **Web3**: [Wagmi](https://wagmi.sh/), [Viem](https://viem.sh/), [RainbowKit](https://www.rainbowkit.com/)
 - **State Management**: [Zustand](https://github.com/pmndrs/zustand)
 - **Styling**: [Tailwind CSS](https://tailwindcss.com/), [Lucide Icons](https://lucide.dev/)
-- **API Handling**: Axios (with server-side proxy support via `https-proxy-agent`)
+- **API Handling**: Axios
 
 ## Future Roadmap
 

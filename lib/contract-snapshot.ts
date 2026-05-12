@@ -164,8 +164,6 @@ export async function getWalletSnapshot(
 
 // --- Etherscan transaction helpers ---
 
-const etherscanProxyUrl = process.env.ETHERSCAN_PROXY_URL?.trim();
-
 type EtherscanTransaction = {
   blockNumber: string;
   timeStamp: string;
@@ -227,16 +225,10 @@ export async function getWalletTransactions(
   let response: { ok: boolean; json(): Promise<unknown> };
 
   try {
-    if (etherscanProxyUrl) {
-      const { ProxyAgent, fetch: undiciFetch } = await import("undici");
-      const agent = new ProxyAgent(etherscanProxyUrl);
-      response = await undiciFetch(url, { dispatcher: agent });
-    } else {
-      response = await fetch(url, { cache: "no-store" });
-    }
+    response = await fetch(url, { cache: "no-store" });
   } catch {
     throw new Error(
-      "Unable to reach Etherscan API. Check your network, ETHERSCAN_PROXY_URL, or ETHERSCAN_API_URL.",
+      "Unable to reach Etherscan API. Check your network or ETHERSCAN_API_URL.",
     );
   }
 

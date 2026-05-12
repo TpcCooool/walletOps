@@ -1,12 +1,10 @@
 import axios from "axios";
-import { HttpsProxyAgent } from "https-proxy-agent";
 
 /**
  * Server-side Etherscan API Client
  * This should ONLY be used in server components or API routes
  * to prevent leaking the API key to the client.
  */
-const proxyUrl = process.env.ETHERSCAN_PROXY_URL;
 const defaultChainId = process.env.ETHERSCAN_CHAIN_ID?.trim() || "1";
 const defaultEtherscanApiUrl = "https://api.etherscan.io/v2/api";
 const defaultMinIntervalMs = 550;
@@ -66,8 +64,6 @@ function isEtherscanRateLimit(payload: unknown) {
 export const etherscanApi = axios.create({
   baseURL: process.env.ETHERSCAN_API_URL?.trim() || defaultEtherscanApiUrl,
   timeout: 10000,
-  // Automatically configure proxy if environment variable is set
-  ...(proxyUrl ? { httpsAgent: new HttpsProxyAgent(proxyUrl) } : {}),
 });
 
 // Add interceptor to automatically inject API key and handle proxies if needed

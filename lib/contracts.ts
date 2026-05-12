@@ -1,11 +1,6 @@
 import { getAbiItem, getAddress, isAddress, type Abi } from "viem";
-import { ProxyAgent, fetch as undiciFetch } from "undici";
 
 const defaultEtherscanApiUrl = "https://api.etherscan.io/v2/api";
-const etherscanProxyUrl = process.env.ETHERSCAN_PROXY_URL?.trim();
-const etherscanProxyAgent = etherscanProxyUrl
-  ? new ProxyAgent(etherscanProxyUrl)
-  : undefined;
 
 type EtherscanAbiResponse =
   | {
@@ -63,16 +58,12 @@ export async function getContractAbi({
   const url = `${apiUrl}?${params}`;
 
   try {
-    response = etherscanProxyAgent
-      ? await undiciFetch(url, {
-          dispatcher: etherscanProxyAgent,
-        })
-      : await fetch(url, {
-          cache: "no-store",
-        });
+    response = await fetch(url, {
+      cache: "no-store",
+    });
   } catch {
     throw new Error(
-      "Unable to reach Etherscan API. Check your network, ETHERSCAN_PROXY_URL, or ETHERSCAN_API_URL.",
+      "Unable to reach Etherscan API. Check your network or ETHERSCAN_API_URL.",
     );
   }
 
