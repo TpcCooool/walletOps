@@ -3,9 +3,10 @@ import { mainnetChains, testnetChains, type SupportedChain } from "@/lib/chains"
 
 export default function SettingsPage() {
   const corsAllowedOrigins =
-    process.env.CORS_ALLOWED_ORIGINS?.trim() || "(not set, wildcard *)";
+    process.env.CORS_ALLOWED_ORIGINS?.trim() || "(not set, same-origin only)";
   const etherscanMinIntervalMs =
     process.env.ETHERSCAN_MIN_INTERVAL_MS?.trim() || "550 (default)";
+  const hasPrivateAlchemyApiKey = Boolean(process.env.ALCHEMY_API_KEY?.trim());
   const hasPublicMainnetRpc = Boolean(
     process.env.NEXT_PUBLIC_MAINNET_RPC_URL?.trim(),
   );
@@ -32,10 +33,13 @@ export default function SettingsPage() {
         <h2 className="text-base font-semibold">RPC Key Risk & Provider Guardrails</h2>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-foreground/80">
           <li>
-            `NEXT_PUBLIC_*_RPC_URL` 会暴露给浏览器，若 URL 内含 provider key，任何访客都能提取并滥用。
+            `NEXT_PUBLIC_*` 会暴露给浏览器，若 URL 内含 provider key，任何访客都能提取并滥用。
           </li>
           <li>
-            生产建议：优先使用服务端私有 `*_RPC_URL`，并在 provider 侧配置域名白名单、QPS 限流和告警。
+            Token / Approval 扫描使用服务端私有 `ALCHEMY_API_KEY`；浏览器侧 RPC 仅用于钱包连接和基础链状态。
+          </li>
+          <li>
+            若生产必须使用公开 RPC key，请在 Alchemy 侧配置域名白名单、QPS 限流和告警。
           </li>
           <li>
             Etherscan 调用最小间隔（`ETHERSCAN_MIN_INTERVAL_MS`）：{etherscanMinIntervalMs} ms。
@@ -46,10 +50,17 @@ export default function SettingsPage() {
         </ul>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           <StatusItem
-            label="Public Mainnet RPC"
-            active={hasPublicMainnetRpc}
+            label="Private Alchemy API Key"
+            active={hasPrivateAlchemyApiKey}
             activeText="Configured"
             inactiveText="Not configured"
+            activeTone="safe"
+          />
+          <StatusItem
+            label="Public Mainnet RPC"
+            active={hasPublicMainnetRpc}
+            activeText="Browser RPC configured"
+            inactiveText="Using default public RPC"
           />
           <StatusItem
             label="Public Sepolia RPC"
@@ -134,12 +145,19 @@ function StatusItem({
   active,
   activeText,
   inactiveText,
+  activeTone = "warning",
 }: {
   label: string;
   active: boolean;
   activeText: string;
   inactiveText: string;
+  activeTone?: "warning" | "safe";
 }) {
+  const activeClass =
+    activeTone === "safe"
+      ? "rounded bg-emerald-100 px-2 py-1 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+      : "rounded bg-amber-100 px-2 py-1 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200";
+
   return (
     <div className="rounded-md border border-black/10 px-4 py-3 dark:border-white/10">
       <p className="text-xs font-semibold uppercase text-foreground/55">{label}</p>
@@ -147,7 +165,7 @@ function StatusItem({
         <span
           className={
             active
-              ? "rounded bg-amber-100 px-2 py-1 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+              ? activeClass
               : "rounded bg-emerald-100 px-2 py-1 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
           }
         >

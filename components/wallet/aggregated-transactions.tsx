@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useWalletStore } from "@/lib/store/use-wallet-store";
 import { internalApi } from "@/lib/api/client";
 import { useIsClient } from "@/hooks/use-is-client";
@@ -54,7 +55,23 @@ function getErrorMessage(error: unknown) {
 
 export function AggregatedTransactions() {
   const isClient = useIsClient();
-  const { wallets } = useWalletStore();
+  const walletKeys = useWalletStore(
+    useShallow((state) =>
+      state.wallets.map((wallet) => `${wallet.address}\u0000${wallet.label}`),
+    ),
+  );
+  const wallets = useMemo(
+    () =>
+      walletKeys.map((key) => {
+        const separatorIndex = key.indexOf("\u0000");
+
+        return {
+          address: key.slice(0, separatorIndex),
+          label: key.slice(separatorIndex + 1),
+        };
+      }),
+    [walletKeys],
+  );
   const [data, setData] = useState<WalletTxData[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
@@ -66,6 +83,7 @@ export function AggregatedTransactions() {
     if (wallets.length === 0) return;
 
     let isCancelled = false;
+    const abortController = new AbortController();
 
     const fetchTxs = async () => {
       setIsLoading(true);
@@ -76,12 +94,21 @@ export function AggregatedTransactions() {
       const failures: WalletTxLoadFailure[] = [];
 
       for (const wallet of wallets) {
+        if (abortController.signal.aborted) {
+          break;
+        }
+
         try {
           const walletData = await internalApi.get(
             `/wallets/${wallet.address}/transactions`,
+            { signal: abortController.signal },
           );
           results.push(walletData as unknown as WalletTxData);
         } catch (err: unknown) {
+          if (abortController.signal.aborted) {
+            break;
+          }
+
           failures.push({
             address: wallet.address,
             label: wallet.label,
@@ -114,6 +141,7 @@ export function AggregatedTransactions() {
 
     return () => {
       isCancelled = true;
+      abortController.abort();
     };
   }, [isClient, wallets]);
 

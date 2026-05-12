@@ -11,6 +11,13 @@ import { WalletBalance } from "@/components/wallet/wallet-balance";
 import { useChainId } from "wagmi";
 import { getSupportedChainById } from "@/lib/chains";
 
+const demoWallets = [
+  {
+    label: "Vitalik Buterin",
+    address: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+  },
+] as const;
+
 export default function WalletsPage() {
   const { wallets, addWallet, removeWallet, loadWallets, hasLoaded, isLoading, loadError } =
     useWalletStore();
@@ -55,6 +62,26 @@ export default function WalletsPage() {
 
     setNewAddress("");
     setNewLabel("");
+  };
+
+  const handleAddDemoWallet = async ({
+    address,
+    label,
+  }: {
+    address: string;
+    label: string;
+  }) => {
+    setError("");
+
+    if (wallets.some((w) => w.address.toLowerCase() === address.toLowerCase())) {
+      setError(`${label} is already in your watchlist.`);
+      return;
+    }
+
+    const created = await addWallet(address, label);
+    if (!created) {
+      setError(`Failed to add ${label}. Please retry.`);
+    }
   };
 
   const copyToClipboard = async (text: string) => {
@@ -110,6 +137,19 @@ export default function WalletsPage() {
               </button>
             </div>
           </form>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted-foreground">Demo wallets</span>
+            {demoWallets.map((wallet) => (
+              <button
+                key={wallet.address}
+                type="button"
+                onClick={() => void handleAddDemoWallet(wallet)}
+                className="rounded-md border border-black/10 px-3 py-1.5 text-sm font-medium transition hover:bg-black/[0.04] dark:border-white/10 dark:hover:bg-white/[0.06]"
+              >
+                Add {wallet.label}
+              </button>
+            ))}
+          </div>
           {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
         </div>
 

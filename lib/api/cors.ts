@@ -10,10 +10,11 @@ function getAllowedOrigins() {
 
 export function getCorsHeaders(request: Request) {
   const origin = request.headers.get("origin");
+  const appOrigin = new URL(request.url).origin;
   const allowedOrigins = getAllowedOrigins();
   const allowedOrigin =
     allowedOrigins.length === 0
-      ? "*"
+      ? appOrigin
       : origin && allowedOrigins.includes(origin)
         ? origin
         : allowedOrigins[0];

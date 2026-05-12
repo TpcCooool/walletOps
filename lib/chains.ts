@@ -44,6 +44,13 @@ export const supportedChains = [
     nativeCurrencySymbol: "ETH",
   },
   {
+    id: 56,
+    name: "BNB Smart Chain",
+    type: "mainnet",
+    explorerUrl: "https://bscscan.com",
+    nativeCurrencySymbol: "BNB",
+  },
+  {
     id: 11155111,
     name: "Sepolia",
     type: "testnet",
@@ -82,6 +89,14 @@ export const supportedChains = [
     explorerUrl: "https://sepolia.basescan.org",
     nativeCurrencySymbol: "ETH",
     faucetUrl: "https://portal.cdp.coinbase.com/products/faucet",
+  },
+  {
+    id: 97,
+    name: "BNB Smart Chain Testnet",
+    type: "testnet",
+    explorerUrl: "https://testnet.bscscan.com",
+    nativeCurrencySymbol: "tBNB",
+    faucetUrl: "https://www.bnbchain.org/en/testnet-faucet",
   },
 ] as const;
 

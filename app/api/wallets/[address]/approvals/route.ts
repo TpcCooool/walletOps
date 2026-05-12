@@ -1,53 +1,28 @@
-"use server";
-
 import { NextResponse } from "next/server";
+import { erc20Abi, formatUnits, getAddress, isAddress, type Address } from "viem";
 import {
-  createPublicClient,
-  erc20Abi,
-  formatUnits,
-  getAddress,
-  http,
-  isAddress,
-  parseAbiItem,
-  type Address,
-} from "viem";
-import { mainnet } from "viem/chains";
-import { apiError } from "@/lib/api/response";
+  assertAlchemySupportedChainId,
+  getAlchemyChainConfig,
+  getAlchemyPublicClient,
+  getAlchemyTokenBalances,
+} from "@/lib/alchemy-token-api";
+import { apiError, createRequestId } from "@/lib/api/response";
 
-const mainnetRpcUrl =
-  process.env.MAINNET_RPC_URL?.trim() ||
-  process.env.NEXT_PUBLIC_MAINNET_RPC_URL?.trim() ||
-  "https://eth.llamarpc.com";
+type RouteContext = {
+  params: Promise<{ address: string }>;
+};
 
-const approvalsLookbackBlocks = Number(
-  process.env.APPROVALS_LOOKBACK_BLOCKS?.trim() || "50000",
-);
-const approvalsIndexerUrl = process.env.APPROVALS_INDEXER_URL?.trim();
-const approvalsIndexerApiKey = process.env.APPROVALS_INDEXER_API_KEY?.trim();
-const safeApprovalsLookbackBlocks =
-  Number.isFinite(approvalsLookbackBlocks) && approvalsLookbackBlocks >= 0
-    ? Math.floor(approvalsLookbackBlocks)
-    : 300000;
-
-const publicClient = createPublicClient({
-  chain: mainnet,
-  transport: http(mainnetRpcUrl),
-});
-
-const approvalEvent = parseAbiItem(
-  "event Approval(address indexed owner, address indexed spender, uint256 value)",
-);
-
-const maxApprovalsToScan = 30;
-const unlimitedThreshold = BigInt(
-  "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-);
+type KnownSpender = {
+  address: Address;
+  label: string;
+};
 
 type ApprovalRow = {
   tokenAddress: Address;
   tokenSymbol: string;
   tokenDecimals: number;
   spender: Address;
+  spenderLabel: string;
   allowanceRaw: string;
   allowanceFormatted: string;
   riskLevel: "unlimited" | "high" | "normal";
@@ -55,86 +30,80 @@ type ApprovalRow = {
   explorerUrl: string;
 };
 
-type ApprovalScanError = {
-  status: number;
-  code: string;
-  message: string;
-  hint?: string;
-};
+const maxApprovalTokens = Number(process.env.APPROVALS_MAX_TOKENS?.trim() || "25");
+const unlimitedThreshold = BigInt(
+  "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+);
 
-type ApprovalScanSource = "indexer+allowance" | "rpc_logs+allowance";
+const sharedKnownSpenders = [
+  {
+    address: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    label: "Uniswap Permit2",
+  },
+] as const;
 
-function createRequestId() {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function getRpcLabel() {
-  try {
-    const url = new URL(mainnetRpcUrl);
-
-    if (url.pathname.startsWith("/v2/")) {
-      return `${url.origin}/v2/[redacted]`;
-    }
-
-    return url.origin;
-  } catch {
-    return "configured mainnet RPC";
-  }
-}
+const mainnetKnownSpenders = [
+  {
+    address: "0xE592427A0AEce92De3Edee1F18E0157C05861564",
+    label: "Uniswap V3 SwapRouter",
+  },
+  {
+    address: "0xEf1c6E67703c7BD7107eed8303Fbe6EC2554BF6B",
+    label: "Uniswap Universal Router",
+  },
+  {
+    address: "0x1111111254EEB25477B68fb85Ed929f73A960582",
+    label: "1inch Aggregation Router v5",
+  },
+] as const;
 
 function getErrorMessage(error: unknown) {
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return String(error);
+  return error instanceof Error ? error.message : String(error);
 }
 
-function sanitizeLogMessage(message: string) {
-  return message
-    .replace(/https:\/\/[^/\s"]+\/v2\/[^\s"]+/g, (match) => {
-      const url = new URL(match);
-      return `${url.origin}/v2/[redacted]`;
-    })
-    .replace(/apikey=[^&\s"]+/gi, "apikey=[redacted]");
-}
+function parseKnownSpender(value: string): KnownSpender | null {
+  const [addressInput, ...labelParts] = value.split(":");
+  const label = labelParts.join(":").trim();
 
-function normalizeApprovalScanError(error: unknown): ApprovalScanError {
-  const message = getErrorMessage(error);
-
-  if (
-    /eth_getLogs/i.test(message) &&
-    /(block range|range should work|free tier|up to \d+ block)/i.test(message)
-  ) {
-    return {
-      status: 502,
-      code: "RPC_LOG_RANGE_LIMIT",
-      message:
-        "Approval scan failed because the Ethereum RPC rejected the log scan range.",
-      hint: `Reduce APPROVALS_LOOKBACK_BLOCKS (currently ${safeApprovalsLookbackBlocks}) or configure an indexed/paid provider for broad approval scans.`,
-    };
-  }
-
-  if (
-    /(network|timeout|TLS|ECONNRESET|ENOTFOUND|fetch failed|socket disconnected)/i.test(
-      message,
-    )
-  ) {
-    return {
-      status: 502,
-      code: "RPC_UNAVAILABLE",
-      message:
-        "Approval scan failed because the Ethereum RPC provider is currently unreachable.",
-      hint: "Check MAINNET_RPC_URL or NEXT_PUBLIC_MAINNET_RPC_URL and retry.",
-    };
+  if (!isAddress(addressInput)) {
+    return null;
   }
 
   return {
-    status: 500,
-    code: "APPROVAL_SCAN_FAILED",
-    message: "Approval scan failed unexpectedly.",
-    hint: "Check the server log entry with the returned requestId for details.",
+    address: getAddress(addressInput),
+    label: label || "Custom spender",
   };
+}
+
+function getConfiguredKnownSpenders() {
+  const rawValue = process.env.APPROVAL_KNOWN_SPENDERS?.trim();
+
+  if (!rawValue) {
+    return [];
+  }
+
+  return rawValue
+    .split(",")
+    .map((item) => parseKnownSpender(item.trim()))
+    .filter((item): item is KnownSpender => item !== null);
+}
+
+function getKnownSpenders(chainId: number) {
+  const defaultSpenders: KnownSpender[] = [
+    ...sharedKnownSpenders,
+    ...(chainId === 1 ? mainnetKnownSpenders : []),
+  ].map((spender) => ({
+      address: getAddress(spender.address),
+      label: spender.label,
+    }));
+  const defaults = defaultSpenders.concat(getConfiguredKnownSpenders());
+  const deduped = new Map<string, KnownSpender>();
+
+  for (const spender of defaults) {
+    deduped.set(spender.address.toLowerCase(), spender);
+  }
+
+  return Array.from(deduped.values());
 }
 
 function getRiskLevel(allowance: bigint, formattedAllowance: number) {
@@ -151,171 +120,50 @@ function getRiskLevel(allowance: bigint, formattedAllowance: number) {
 
 function getRiskReason(riskLevel: ApprovalRow["riskLevel"]) {
   if (riskLevel === "unlimited") {
-    return "Unlimited allowance can drain all wallet balance for this token if spender is compromised.";
+    return "Unlimited allowance can drain this token if the spender is compromised.";
   }
 
   if (riskLevel === "high") {
-    return "Large allowance can still materially impact wallet funds and should be periodically reviewed.";
+    return "Large allowance should be reviewed and reduced when no longer needed.";
   }
 
-  return "Allowance appears bounded and relatively low compared to common risk thresholds.";
+  return "Allowance is bounded and below the current high-risk threshold.";
 }
 
-type ApprovalPair = {
-  tokenAddress: Address;
-  spender: Address;
-};
+function normalizeApprovalError(error: unknown) {
+  const message = getErrorMessage(error);
 
-function parseApprovalPair(entry: unknown): ApprovalPair | null {
-  if (!entry || typeof entry !== "object") {
-    return null;
+  if (/ALCHEMY_.*required/i.test(message)) {
+    return {
+      status: 503,
+      code: "ALCHEMY_RPC_NOT_CONFIGURED",
+      message: "Alchemy RPC is required for approval risk checks.",
+      hint: message,
+    };
   }
 
-  const value = entry as { tokenAddress?: unknown; spender?: unknown };
-  if (typeof value.tokenAddress !== "string" || typeof value.spender !== "string") {
-    return null;
-  }
-  if (!isAddress(value.tokenAddress) || !isAddress(value.spender)) {
-    return null;
+  if (/unsupported alchemy token chain/i.test(message)) {
+    return {
+      status: 400,
+      code: "UNSUPPORTED_CHAIN",
+      message: "Approval checks are not enabled for this chain.",
+      hint: "Use Ethereum, Sepolia, Base, or Arbitrum for the MVP demo.",
+    };
   }
 
   return {
-    tokenAddress: getAddress(value.tokenAddress),
-    spender: getAddress(value.spender),
+    status: 502,
+    code: "APPROVAL_CHECK_FAILED",
+    message: "Failed to check token allowances.",
+    hint: "Check the configured Alchemy RPC URL and provider quota.",
   };
 }
 
-function dedupeApprovalPairs(pairs: ApprovalPair[]) {
-  const result = new Map<string, ApprovalPair>();
-  for (const pair of pairs) {
-    const key = `${pair.tokenAddress}:${pair.spender}`;
-    if (!result.has(key)) {
-      result.set(key, pair);
-    }
-  }
-
-  return Array.from(result.values()).slice(0, maxApprovalsToScan);
-}
-
-async function loadApprovalsFromIndexer(owner: Address): Promise<ApprovalPair[]> {
-  if (!approvalsIndexerUrl) {
-    return [];
-  }
-
-  const url = new URL(approvalsIndexerUrl);
-  url.searchParams.set("owner", owner);
-  url.searchParams.set("chainId", String(mainnet.id));
-  url.searchParams.set("limit", String(maxApprovalsToScan));
-
-  const response = await fetch(url, {
-    headers: {
-      ...(approvalsIndexerApiKey ? { Authorization: `Bearer ${approvalsIndexerApiKey}` } : {}),
-    },
-    next: { revalidate: 0 },
-  });
-
-  if (!response.ok) {
-    throw new Error(`Indexer request failed with HTTP ${response.status}`);
-  }
-
-  const payload = (await response.json()) as
-    | { approvals?: unknown; items?: unknown }
-    | unknown[];
-  const rawItems = Array.isArray(payload)
-    ? payload
-    : Array.isArray(payload.approvals)
-      ? payload.approvals
-      : Array.isArray(payload.items)
-        ? payload.items
-        : [];
-
-  const pairs = rawItems
-    .map(parseApprovalPair)
-    .filter((item): item is ApprovalPair => item !== null);
-
-  return dedupeApprovalPairs(pairs);
-}
-
-async function loadApprovalsFromRpcLogs(owner: Address) {
-  const latestBlock = await publicClient.getBlockNumber();
-  const fromBlock =
-    latestBlock > BigInt(safeApprovalsLookbackBlocks)
-      ? latestBlock - BigInt(safeApprovalsLookbackBlocks)
-      : BigInt(0);
-
-  const logs = await publicClient.getLogs({
-    event: approvalEvent,
-    fromBlock,
-    toBlock: "latest",
-    args: {
-      owner,
-    },
-  });
-
-  const latestApprovals = new Map<string, ApprovalPair>();
-
-  for (const log of logs.reverse()) {
-    const tokenAddress = getAddress(log.address);
-    const spender = log.args.spender ? getAddress(log.args.spender) : null;
-
-    if (!spender) {
-      continue;
-    }
-
-    const mapKey = `${tokenAddress}:${spender}`;
-
-    if (!latestApprovals.has(mapKey)) {
-      latestApprovals.set(mapKey, { tokenAddress, spender });
-    }
-
-    if (latestApprovals.size >= maxApprovalsToScan) {
-      break;
-    }
-  }
-
-  return {
-    fromBlock,
-    toBlock: latestBlock,
-    pairs: Array.from(latestApprovals.values()),
-  };
-}
-
-async function getTokenMetadata(tokenAddress: Address) {
-  try {
-    const [symbol, decimals] = await Promise.all([
-      publicClient.readContract({
-        address: tokenAddress,
-        abi: erc20Abi,
-        functionName: "symbol",
-      }),
-      publicClient.readContract({
-        address: tokenAddress,
-        abi: erc20Abi,
-        functionName: "decimals",
-      }),
-    ]);
-
-    return {
-      symbol,
-      decimals,
-    };
-  } catch {
-    return {
-      symbol: "UNKNOWN",
-      decimals: 18,
-    };
-  }
-}
-
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ address: string }> },
-) {
-  const { address } = await params;
+export async function GET(request: Request, { params }: RouteContext) {
   const requestId = createRequestId();
+  const { address: addressInput } = await params;
 
-  if (!isAddress(address)) {
-    console.warn("[approvals.scan] invalid address", { requestId, address });
+  if (!isAddress(addressInput)) {
     return apiError(
       {
         code: "INVALID_ADDRESS",
@@ -328,82 +176,55 @@ export async function GET(
   }
 
   try {
-    const owner = getAddress(address);
-    console.info("[approvals.scan] start", {
-      requestId,
-      owner,
-      rpc: getRpcLabel(),
-      lookbackBlocks: safeApprovalsLookbackBlocks,
-      maxApprovalsToScan,
+    const url = new URL(request.url);
+    const chainId = assertAlchemySupportedChainId(url.searchParams.get("chainId"));
+    const owner = getAddress(addressInput);
+    const chainConfig = getAlchemyChainConfig(chainId);
+    const publicClient = getAlchemyPublicClient(chainId);
+    const knownSpenders = getKnownSpenders(chainId);
+    const tokens = await getAlchemyTokenBalances({
+      address: owner,
+      chainId,
+      maxTokens: Number.isFinite(maxApprovalTokens) ? maxApprovalTokens : 25,
     });
-    let scanSource: ApprovalScanSource = "rpc_logs+allowance";
-    let scanPairs: ApprovalPair[] = [];
-    let fromBlock = BigInt(0);
-    let toBlock = await publicClient.getBlockNumber();
-
-    try {
-      const indexerPairs = await loadApprovalsFromIndexer(owner);
-      if (indexerPairs.length > 0) {
-        scanSource = "indexer+allowance";
-        scanPairs = indexerPairs;
-      }
-    } catch (indexerError) {
-      console.warn("[approvals.scan] indexer unavailable, fallback to logs", {
-        requestId,
-        owner,
-        error: getErrorMessage(indexerError),
-      });
-    }
-
-    if (scanPairs.length === 0) {
-      const fallbackScan = await loadApprovalsFromRpcLogs(owner);
-      scanPairs = fallbackScan.pairs;
-      fromBlock = fallbackScan.fromBlock;
-      toBlock = fallbackScan.toBlock;
-      console.info("[approvals.scan] logs fetched", {
-        requestId,
-        owner,
-        fromBlock: fromBlock.toString(),
-        toBlock: toBlock.toString(),
-        pairCount: scanPairs.length,
-      });
-    }
 
     const approvals = await Promise.all(
-      Array.from(scanPairs.values()).map(async ({ tokenAddress, spender }) => {
-        const [{ symbol, decimals }, allowance] = await Promise.all([
-          getTokenMetadata(tokenAddress),
-          publicClient.readContract({
-            address: tokenAddress,
+      tokens.flatMap((token) =>
+        knownSpenders.map(async (spender) => {
+          const allowance = await publicClient.readContract({
+            address: token.contractAddress,
             abi: erc20Abi,
             functionName: "allowance",
-            args: [owner, spender],
-          }),
-        ]);
+            args: [owner, spender.address],
+          });
 
-        if (allowance === BigInt(0)) {
-          return null;
-        }
+          if (allowance === BigInt(0)) {
+            return null;
+          }
 
-        const formattedAllowance = formatUnits(allowance, decimals);
-        const numericAllowance = Number(formattedAllowance);
-        const riskLevel = getRiskLevel(
-          allowance,
-          Number.isFinite(numericAllowance) ? numericAllowance : Number.MAX_SAFE_INTEGER,
-        );
+          const allowanceFormatted = formatUnits(allowance, token.decimals);
+          const numericAllowance = Number(allowanceFormatted);
+          const riskLevel = getRiskLevel(
+            allowance,
+            Number.isFinite(numericAllowance)
+              ? numericAllowance
+              : Number.MAX_SAFE_INTEGER,
+          );
 
-        return {
-          tokenAddress,
-          tokenSymbol: symbol,
-          tokenDecimals: decimals,
-          spender,
-          allowanceRaw: allowance.toString(),
-          allowanceFormatted: formattedAllowance,
-          riskLevel,
-          riskReason: getRiskReason(riskLevel),
-          explorerUrl: `${mainnet.blockExplorers.default.url}/token/${tokenAddress}?a=${owner}`,
-        } satisfies ApprovalRow;
-      }),
+          return {
+            tokenAddress: token.contractAddress,
+            tokenSymbol: token.symbol,
+            tokenDecimals: token.decimals,
+            spender: spender.address,
+            spenderLabel: spender.label,
+            allowanceRaw: allowance.toString(),
+            allowanceFormatted,
+            riskLevel,
+            riskReason: getRiskReason(riskLevel),
+            explorerUrl: `${chainConfig.chain.blockExplorers.default.url}/token/${token.contractAddress}?a=${owner}`,
+          } satisfies ApprovalRow;
+        }),
+      ),
     );
 
     const rows = approvals
@@ -413,23 +234,16 @@ export async function GET(
         return riskWeight[b.riskLevel] - riskWeight[a.riskLevel];
       });
 
-    console.info("[approvals.scan] complete", {
-      requestId,
-      owner,
-      source: scanSource,
-      approvals: rows.length,
-      unlimited: rows.filter((item) => item.riskLevel === "unlimited").length,
-      high: rows.filter((item) => item.riskLevel === "high").length,
-      normal: rows.filter((item) => item.riskLevel === "normal").length,
-    });
-
     return NextResponse.json({
       requestId,
       address: owner,
-      source: scanSource,
-      chainId: mainnet.id,
-      scannedFromBlock: fromBlock.toString(),
-      scannedToBlock: toBlock.toString(),
+      chainId,
+      network: chainConfig.chain.name,
+      source: "alchemy_token_balances+known_spenders+allowance",
+      coverageNotice:
+        "MVP checks current allowances for tokens with non-zero balances against configured known spenders. It is not a full historical approval index.",
+      scannedTokens: tokens.length,
+      checkedSpenders: knownSpenders,
       approvals: rows,
       summary: {
         total: rows.length,
@@ -439,27 +253,23 @@ export async function GET(
       },
     });
   } catch (error) {
-    const normalizedError = normalizeApprovalScanError(error);
-    const rawMessage = getErrorMessage(error);
+    const normalizedError = normalizeApprovalError(error);
 
-    console.error("[approvals.scan] failed", {
+    console.error("[approvals.check] failed", {
       requestId,
+      address: addressInput,
       code: normalizedError.code,
-      status: normalizedError.status,
-      rpc: getRpcLabel(),
-      lookbackBlocks: safeApprovalsLookbackBlocks,
-      message: sanitizeLogMessage(rawMessage),
+      message: getErrorMessage(error),
     });
 
-    return NextResponse.json(
+    return apiError(
       {
-        error: normalizedError.message,
+        code: normalizedError.code,
         message: normalizedError.message,
         hint: normalizedError.hint,
-        code: normalizedError.code,
         requestId,
       },
-      { status: normalizedError.status },
+      normalizedError.status,
     );
   }
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { PageHeader } from "@/components/ui/page-header";
 import { useWalletStore } from "@/lib/store/use-wallet-store";
 import { internalApi } from "@/lib/api/client";
@@ -8,14 +9,15 @@ import { useIsClient } from "@/hooks/use-is-client";
 import { shortAddress, formatTokenAmount } from "@/lib/format";
 import { ExternalLink, ShieldAlert } from "lucide-react";
 import { erc20Abi } from "viem";
-import { mainnet } from "wagmi/chains";
-import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useChainId, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { getSupportedChainById } from "@/lib/chains";
 
 type ApprovalRow = {
   tokenAddress: string;
   tokenSymbol: string;
   tokenDecimals: number;
   spender: string;
+  spenderLabel: string;
   allowanceRaw: string;
   allowanceFormatted: string;
   riskLevel: "unlimited" | "high" | "normal";
@@ -26,7 +28,15 @@ type ApprovalRow = {
 type WalletApprovals = {
   requestId?: string;
   address: string;
-  source?: "indexer+allowance" | "rpc_logs+allowance";
+  chainId: number;
+  network: string;
+  source: "alchemy_token_balances+known_spenders+allowance";
+  coverageNotice: string;
+  scannedTokens: number;
+  checkedSpenders: Array<{
+    address: string;
+    label: string;
+  }>;
   approvals: ApprovalRow[];
   summary: {
     total: number;
@@ -44,7 +54,25 @@ const riskColors: Record<ApprovalRow["riskLevel"], string> = {
 
 export default function ApprovalsPage() {
   const isClient = useIsClient();
-  const { wallets } = useWalletStore();
+  const chainId = useChainId();
+  const chainName = getSupportedChainById(chainId)?.name ?? `Chain ${chainId}`;
+  const walletKeys = useWalletStore(
+    useShallow((state) =>
+      state.wallets.map((wallet) => `${wallet.address}\u0000${wallet.label}`),
+    ),
+  );
+  const wallets = useMemo(
+    () =>
+      walletKeys.map((key) => {
+        const separatorIndex = key.indexOf("\u0000");
+
+        return {
+          address: key.slice(0, separatorIndex),
+          label: key.slice(separatorIndex + 1),
+        };
+      }),
+    [walletKeys],
+  );
   const [data, setData] = useState<WalletApprovals[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
@@ -59,7 +87,12 @@ export default function ApprovalsPage() {
   });
 
   useEffect(() => {
-    if (!isClient || wallets.length === 0) return;
+    if (!isClient) return;
+
+    if (wallets.length === 0) return;
+
+    let isCancelled = false;
+    const abortController = new AbortController();
 
     const fetchApprovals = async () => {
       setIsLoading(true);
@@ -68,24 +101,35 @@ export default function ApprovalsPage() {
         const responses = await Promise.all(
           wallets.map((wallet) =>
             internalApi
-              .get(`/wallets/${wallet.address}/approvals`)
+              .get(`/wallets/${wallet.address}/approvals?chainId=${chainId}`, {
+                signal: abortController.signal,
+              })
               .then((payload) => payload as unknown as WalletApprovals),
           ),
         );
+        if (isCancelled) return;
         setData(responses);
       } catch (err) {
+        if (abortController.signal.aborted) return;
         const message =
           err && typeof err === "object" && "message" in err
             ? String((err as { message: string }).message)
             : "Failed to scan approvals.";
         setError(message);
       } finally {
-        setIsLoading(false);
+        if (!isCancelled) {
+          setIsLoading(false);
+        }
       }
     };
 
     fetchApprovals();
-  }, [isClient, wallets]);
+
+    return () => {
+      isCancelled = true;
+      abortController.abort();
+    };
+  }, [chainId, isClient, wallets]);
 
   const summary = useMemo(() => {
     return data.reduce(
@@ -105,7 +149,7 @@ export default function ApprovalsPage() {
       setError("");
       setRevokeTarget({ tokenAddress, spender });
       await writeContractAsync({
-        chainId: mainnet.id,
+        chainId,
         address: tokenAddress as `0x${string}`,
         abi: erc20Abi,
         functionName: "approve",
@@ -128,7 +172,7 @@ export default function ApprovalsPage() {
       <PageHeader
         eyebrow="Risk Monitor"
         title="Token Approvals"
-        description="Scan ERC20 approvals and highlight risky allowances across your watchlist wallets."
+        description={`Check current ERC20 allowances for watched wallets on ${chainName}. This MVP focuses on known spender risk, not full historical approval indexing.`}
       />
 
       {wallets.length === 0 ? (
@@ -171,6 +215,20 @@ export default function ApprovalsPage() {
             </div>
           </div>
 
+          <div className="rounded-xl border border-amber-300/60 bg-amber-50/70 p-5 text-sm text-amber-900 shadow-sm dark:border-amber-400/30 dark:bg-amber-950/20 dark:text-amber-100">
+            <h2 className="font-semibold">MVP scan scope</h2>
+            <p className="mt-2">
+              This page checks current `allowance(owner, spender)` values for
+              tokens the wallet currently holds against a configured known
+              spender list. It does not claim to be a full historical Approval
+              event index.
+            </p>
+            <p className="mt-2">
+              Network: {chainName}. Add more spenders with
+              `APPROVAL_KNOWN_SPENDERS=0x...:Label,0x...:Label`.
+            </p>
+          </div>
+
           {isLoading && data.length === 0 ? (
             <div className="rounded-xl border border-black/10 bg-white p-8 text-center text-sm text-muted-foreground shadow-sm dark:border-white/10 dark:bg-[#0f151d]">
               <span className="animate-pulse">Scanning approvals...</span>
@@ -194,15 +252,17 @@ export default function ApprovalsPage() {
                     </div>
                     <div className="flex gap-2 text-xs text-muted-foreground">
                       <span>
-                        Source{" "}
-                        {wallet.source === "indexer+allowance"
-                          ? "Indexer + current allowance"
-                          : "RPC logs + current allowance"}
+                        Source current token balances + known spenders
                       </span>
+                      <span>Tokens {wallet.scannedTokens}</span>
+                      <span>Spenders {wallet.checkedSpenders.length}</span>
                       <span>Unlimited {wallet.summary.unlimited}</span>
                       <span>High {wallet.summary.high}</span>
                       <span>Normal {wallet.summary.normal}</span>
                     </div>
+                  </div>
+                  <div className="border-b border-black/10 px-6 py-3 text-xs text-muted-foreground dark:border-white/10">
+                    {wallet.coverageNotice}
                   </div>
                   <div className="overflow-x-auto">
                     {wallet.approvals.length === 0 ? (
@@ -234,7 +294,12 @@ export default function ApprovalsPage() {
                                 </div>
                               </td>
                               <td className="px-6 py-4 font-mono text-xs">
-                                {shortAddress(approval.spender)}
+                                <div className="flex flex-col">
+                                  <span className="font-sans font-medium">
+                                    {approval.spenderLabel}
+                                  </span>
+                                  <span>{shortAddress(approval.spender)}</span>
+                                </div>
                               </td>
                               <td className="px-6 py-4 font-mono">
                                 {formatTokenAmount(approval.allowanceFormatted)}

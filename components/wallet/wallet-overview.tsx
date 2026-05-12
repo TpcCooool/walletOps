@@ -14,7 +14,7 @@ export function WalletOverview() {
   
   // Get chain status
   const { chain } = useAccount();
-  const { data: blockNumber } = useBlockNumber({ watch: true, query: { enabled: isClient } });
+  const { data: blockNumber } = useBlockNumber({ query: { enabled: isClient } });
   const { data: gasPrice } = useGasPrice({ query: { enabled: isClient } });
 
   const networkName = chain?.name || "No Network Connected";
