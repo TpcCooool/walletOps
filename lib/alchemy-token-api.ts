@@ -137,6 +137,30 @@ type TokenMetadataResult = {
   symbol: string | null;
 };
 
+type AssetTransfer = {
+  blockNum: string;
+  category: string;
+  hash: string;
+  from: string;
+  to: string | null;
+  value: number | null;
+  asset: string | null;
+  uniqueId: string;
+  metadata?: {
+    blockTimestamp?: string;
+  };
+  rawContract?: {
+    value?: string | null;
+    address?: string | null;
+    decimal?: string | null;
+  };
+};
+
+type AssetTransfersResult = {
+  transfers: AssetTransfer[];
+  pageKey?: string;
+};
+
 export type AlchemyTokenBalance = {
   contractAddress: Address;
   name: string;
@@ -189,7 +213,7 @@ export function getAlchemyPublicClient(chainId: AlchemySupportedChainId) {
   });
 }
 
-async function callAlchemyRpc<T>({
+export async function callAlchemyRpc<T>({
   chainId,
   method,
   params,
@@ -223,6 +247,102 @@ async function callAlchemyRpc<T>({
   }
 
   return payload.result;
+}
+
+function normalizeAssetTransferValue(transfer: AssetTransfer) {
+  if (typeof transfer.value === "number" && Number.isFinite(transfer.value)) {
+    return transfer.value.toString();
+  }
+
+  if (transfer.category === "erc721" || transfer.category === "erc1155") {
+    return "1";
+  }
+
+  return "0";
+}
+
+function getTransferTimestampSeconds(transfer: AssetTransfer) {
+  const timestamp = transfer.metadata?.blockTimestamp
+    ? Date.parse(transfer.metadata.blockTimestamp)
+    : NaN;
+
+  return Number.isFinite(timestamp) ? Math.floor(timestamp / 1000).toString() : "0";
+}
+
+export async function getAlchemyAssetTransfers({
+  address,
+  chainId,
+  maxCount = 10,
+}: {
+  address: Address;
+  chainId: AlchemySupportedChainId;
+  maxCount?: number;
+}) {
+  const baseParams = {
+    fromBlock: "0x0",
+    toBlock: "latest",
+    category: ["external", "erc20", "erc721", "erc1155"],
+    excludeZeroValue: false,
+    maxCount: `0x${Math.max(maxCount, 1).toString(16)}`,
+    order: "desc",
+    withMetadata: true,
+  };
+  const [sentTransfers, receivedTransfers] = await Promise.all([
+    callAlchemyRpc<AssetTransfersResult>({
+      chainId,
+      method: "alchemy_getAssetTransfers",
+      params: [
+        {
+          ...baseParams,
+          fromAddress: address,
+        },
+      ],
+    }),
+    callAlchemyRpc<AssetTransfersResult>({
+      chainId,
+      method: "alchemy_getAssetTransfers",
+      params: [
+        {
+          ...baseParams,
+          toAddress: address,
+        },
+      ],
+    }),
+  ]);
+  const uniqueTransfers = new Map<string, AssetTransfer>();
+
+  for (const transfer of [
+    ...sentTransfers.transfers,
+    ...receivedTransfers.transfers,
+  ]) {
+    uniqueTransfers.set(transfer.uniqueId, transfer);
+  }
+
+  return [...uniqueTransfers.values()]
+    .sort(
+      (a, b) =>
+        Number(getTransferTimestampSeconds(b)) -
+        Number(getTransferTimestampSeconds(a)),
+    )
+    .slice(0, maxCount)
+    .map((transfer) => ({
+      blockNumber: BigInt(transfer.blockNum).toString(),
+      timeStamp: getTransferTimestampSeconds(transfer),
+      hash: transfer.hash,
+      from: transfer.from,
+      to: transfer.to ?? "",
+      value: transfer.rawContract?.value
+        ? BigInt(transfer.rawContract.value).toString()
+        : "0",
+      isError: "0",
+      txreceipt_status: "1",
+      functionName: transfer.category,
+      input: "0x",
+      asset: transfer.asset ?? transfer.category.toUpperCase(),
+      valueFormatted: normalizeAssetTransferValue(transfer),
+      category: transfer.category,
+      contractAddress: transfer.rawContract?.address ?? null,
+    }));
 }
 
 function parseBalance(value: string | null) {

@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getAddress, isAddress } from "viem";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
+import { hasLocalAdminSession } from "@/lib/auth/local-admin";
+import {
+  addLocalWatchlistWallet,
+  listLocalWatchlist,
+} from "@/lib/auth/local-watchlist";
+import { hasSupabaseEnv, isEmailAllowed } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { apiError, createRequestId } from "@/lib/api/response";
 
@@ -18,8 +23,15 @@ function mapWatchlistRow(row: WatchlistRow) {
   };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const requestId = createRequestId();
+
+  if (hasLocalAdminSession(request)) {
+    return NextResponse.json({
+      requestId,
+      wallets: listLocalWatchlist(),
+    });
+  }
 
   if (!hasSupabaseEnv()) {
     return apiError(
@@ -45,6 +57,18 @@ export async function GET() {
         requestId,
       },
       401,
+    );
+  }
+
+  if (!user.email || !isEmailAllowed(user.email)) {
+    await supabase.auth.signOut();
+    return apiError(
+      {
+        code: "EMAIL_NOT_ALLOWED",
+        message: "This email is not allowed to access the watchlist.",
+        requestId,
+      },
+      403,
     );
   }
 
@@ -74,6 +98,54 @@ export async function GET() {
 export async function POST(request: Request) {
   const requestId = createRequestId();
 
+  const body = (await request.json()) as { address?: string; label?: string };
+  const addressInput = body.address?.trim() || "";
+  const labelInput = body.label?.trim() || "Watch Wallet";
+
+  if (!isAddress(addressInput)) {
+    return apiError(
+      {
+        code: "INVALID_ADDRESS",
+        message: "Invalid address format.",
+        requestId,
+      },
+      400,
+    );
+  }
+
+  if (!labelInput) {
+    return apiError(
+      {
+        code: "INVALID_LABEL",
+        message: "Label cannot be empty.",
+        requestId,
+      },
+      400,
+    );
+  }
+
+  if (hasLocalAdminSession(request)) {
+    const result = addLocalWatchlistWallet(addressInput, labelInput);
+    if (result.duplicate) {
+      return apiError(
+        {
+          code: "DUPLICATE_WALLET",
+          message: "Wallet is already in your watchlist.",
+          requestId,
+        },
+        409,
+      );
+    }
+
+    return NextResponse.json(
+      {
+        requestId,
+        wallet: result.wallet,
+      },
+      { status: 201 },
+    );
+  }
+
   if (!hasSupabaseEnv()) {
     return apiError(
       {
@@ -101,29 +173,15 @@ export async function POST(request: Request) {
     );
   }
 
-  const body = (await request.json()) as { address?: string; label?: string };
-  const addressInput = body.address?.trim() || "";
-  const labelInput = body.label?.trim() || "Watch Wallet";
-
-  if (!isAddress(addressInput)) {
+  if (!user.email || !isEmailAllowed(user.email)) {
+    await supabase.auth.signOut();
     return apiError(
       {
-        code: "INVALID_ADDRESS",
-        message: "Invalid address format.",
+        code: "EMAIL_NOT_ALLOWED",
+        message: "This email is not allowed to access the watchlist.",
         requestId,
       },
-      400,
-    );
-  }
-
-  if (!labelInput) {
-    return apiError(
-      {
-        code: "INVALID_LABEL",
-        message: "Label cannot be empty.",
-        requestId,
-      },
-      400,
+      403,
     );
   }
 

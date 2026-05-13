@@ -20,41 +20,20 @@ const rpcTransportOptions = {
   timeout: 8_000,
 } as const;
 
-function getRpcUrl({
-  envKey,
-  fallbackUrl,
-}: {
-  envKey: string;
-  fallbackUrl: string;
-}) {
-  const configuredUrl = process.env[envKey]?.trim();
-
-  if (configuredUrl) {
-    return configuredUrl;
-  }
-
-  return fallbackUrl;
-}
+const mainnetRpcUrl =
+  process.env.NEXT_PUBLIC_MAINNET_RPC_URL?.trim() ||
+  mainnet.rpcUrls.default.http[0];
+const sepoliaRpcUrl =
+  process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL?.trim() ||
+  sepolia.rpcUrls.default.http[0];
 
 const config = getDefaultConfig({
   appName: "WalletOps Console",
   projectId: walletConnectProjectId ?? "walletconnect-disabled",
   chains: walletChains,
   transports: {
-    [mainnet.id]: http(
-      getRpcUrl({
-        envKey: "NEXT_PUBLIC_MAINNET_RPC_URL",
-        fallbackUrl: mainnet.rpcUrls.default.http[0],
-      }),
-      rpcTransportOptions,
-    ),
-    [sepolia.id]: http(
-      getRpcUrl({
-        envKey: "NEXT_PUBLIC_SEPOLIA_RPC_URL",
-        fallbackUrl: sepolia.rpcUrls.default.http[0],
-      }),
-      rpcTransportOptions,
-    ),
+    [mainnet.id]: http(mainnetRpcUrl, rpcTransportOptions),
+    [sepolia.id]: http(sepoliaRpcUrl, rpcTransportOptions),
   },
   pollingInterval: 60_000,
   wallets: walletConnectProjectId

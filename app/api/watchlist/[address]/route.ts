@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { getAddress, isAddress } from "viem";
-import { hasSupabaseEnv } from "@/lib/supabase/env";
+import { hasLocalAdminSession } from "@/lib/auth/local-admin";
+import {
+  deleteLocalWatchlistWallet,
+  updateLocalWatchlistWallet,
+} from "@/lib/auth/local-watchlist";
+import { hasSupabaseEnv, isEmailAllowed } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { apiError, createRequestId } from "@/lib/api/response";
 
@@ -40,16 +45,25 @@ async function getAuthenticatedUser(requestId: string) {
     };
   }
 
+  if (!user.email || !isEmailAllowed(user.email)) {
+    await supabase.auth.signOut();
+    return {
+      errorResponse: apiError(
+        {
+          code: "EMAIL_NOT_ALLOWED",
+          message: "This email is not allowed to access the watchlist.",
+          requestId,
+        },
+        403,
+      ),
+    };
+  }
+
   return { supabase, user };
 }
 
 export async function DELETE(_request: Request, context: RouteContext) {
   const requestId = createRequestId();
-  const auth = await getAuthenticatedUser(requestId);
-  if (auth.errorResponse) {
-    return auth.errorResponse;
-  }
-
   const { address } = await context.params;
   if (!isAddress(address)) {
     return apiError(
@@ -63,6 +77,20 @@ export async function DELETE(_request: Request, context: RouteContext) {
   }
 
   const normalizedAddress = getAddress(address);
+
+  if (hasLocalAdminSession(_request)) {
+    deleteLocalWatchlistWallet(normalizedAddress);
+    return NextResponse.json({
+      requestId,
+      ok: true,
+    });
+  }
+
+  const auth = await getAuthenticatedUser(requestId);
+  if (auth.errorResponse) {
+    return auth.errorResponse;
+  }
+
   const { error } = await auth.supabase
     .from("wallet_watchlist")
     .delete()
@@ -88,11 +116,6 @@ export async function DELETE(_request: Request, context: RouteContext) {
 
 export async function PATCH(request: Request, context: RouteContext) {
   const requestId = createRequestId();
-  const auth = await getAuthenticatedUser(requestId);
-  if (auth.errorResponse) {
-    return auth.errorResponse;
-  }
-
   const { address } = await context.params;
   if (!isAddress(address)) {
     return apiError(
@@ -119,6 +142,31 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   const normalizedAddress = getAddress(address);
+
+  if (hasLocalAdminSession(request)) {
+    const wallet = updateLocalWatchlistWallet(normalizedAddress, label);
+    if (!wallet) {
+      return apiError(
+        {
+          code: "WATCHLIST_UPDATE_FAILED",
+          message: "Wallet was not found in the local watchlist.",
+          requestId,
+        },
+        404,
+      );
+    }
+
+    return NextResponse.json({
+      requestId,
+      wallet,
+    });
+  }
+
+  const auth = await getAuthenticatedUser(requestId);
+  if (auth.errorResponse) {
+    return auth.errorResponse;
+  }
+
   const { data, error } = await auth.supabase
     .from("wallet_watchlist")
     .update({ label })

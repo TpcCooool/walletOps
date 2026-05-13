@@ -1,3 +1,5 @@
+import { isEmailAllowedByConfig, parseCsv } from "@/lib/auth/allowed-emails";
+
 function readSupabaseEnv() {
   const publishableKey =
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || "";
@@ -9,44 +11,21 @@ function readSupabaseEnv() {
   };
 }
 
-function parseCsv(value: string | undefined) {
-  return (value ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
 export function getAllowedEmailConfig() {
   const allowedEmails = parseCsv(
     process.env.ALLOWED_EMAILS || process.env.NEXT_PUBLIC_ALLOWED_EMAILS,
-  ).map((email) => email.toLowerCase());
+  );
   const allowedDomains = parseCsv(
     process.env.ALLOWED_EMAIL_DOMAINS ||
       process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAINS,
-  ).map((domain) => domain.toLowerCase());
+  );
 
   return { allowedEmails, allowedDomains };
 }
 
 export function isEmailAllowed(email: string) {
-  const normalized = email.trim().toLowerCase();
   const { allowedEmails, allowedDomains } = getAllowedEmailConfig();
-
-  if (allowedEmails.length === 0 && allowedDomains.length === 0) {
-    return true;
-  }
-
-  if (allowedEmails.includes(normalized)) {
-    return true;
-  }
-
-  const atIndex = normalized.lastIndexOf("@");
-  if (atIndex === -1) {
-    return false;
-  }
-
-  const domain = normalized.slice(atIndex + 1);
-  return allowedDomains.includes(domain);
+  return isEmailAllowedByConfig({ email, allowedEmails, allowedDomains });
 }
 
 export function hasSupabaseEnv() {

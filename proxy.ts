@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { hasLocalAdminSession } from "@/lib/auth/local-admin";
 import { hasSupabaseEnv, isEmailAllowed } from "@/lib/supabase/env";
 import { updateSupabaseSession } from "@/lib/supabase/middleware";
 
@@ -10,15 +11,25 @@ function buildLoginRedirectUrl(request: NextRequest) {
 }
 
 export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  const isDashboardRoute = pathname.startsWith("/dashboard");
+  const isLoginRoute = pathname === "/login";
+  const isHomeRoute = pathname === "/";
+  const hasLocalSession = hasLocalAdminSession(request);
+
+  if (hasLocalSession) {
+    if (isLoginRoute || isHomeRoute) {
+      return NextResponse.redirect(new URL("/dashboard", request.url));
+    }
+
+    return NextResponse.next();
+  }
+
   if (!hasSupabaseEnv()) {
     return NextResponse.next();
   }
 
   const { response, supabase } = await updateSupabaseSession(request);
-  const pathname = request.nextUrl.pathname;
-  const isDashboardRoute = pathname.startsWith("/dashboard");
-  const isLoginRoute = pathname === "/login";
-  const isHomeRoute = pathname === "/";
 
   const {
     data: { user },

@@ -2,38 +2,24 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+  isEmailAllowedByConfig,
+  normalizeEmail,
+  parseCsv,
+} from "@/lib/auth/allowed-emails";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-function parseCsv(value: string | undefined) {
-  return (value ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
+const clientAllowedEmails = parseCsv(process.env.NEXT_PUBLIC_ALLOWED_EMAILS);
+const clientAllowedDomains = parseCsv(
+  process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAINS,
+);
 
 function isEmailAllowedOnClient(email: string) {
-  const allowedEmails = parseCsv(process.env.NEXT_PUBLIC_ALLOWED_EMAILS).map(
-    (value) => value.toLowerCase(),
-  );
-  const allowedDomains = parseCsv(
-    process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAINS,
-  ).map((value) => value.toLowerCase());
-
-  if (allowedEmails.length === 0 && allowedDomains.length === 0) {
-    return true;
-  }
-
-  const normalized = email.trim().toLowerCase();
-  if (allowedEmails.includes(normalized)) {
-    return true;
-  }
-
-  const atIndex = normalized.lastIndexOf("@");
-  if (atIndex === -1) {
-    return false;
-  }
-
-  return allowedDomains.includes(normalized.slice(atIndex + 1));
+  return isEmailAllowedByConfig({
+    email,
+    allowedEmails: clientAllowedEmails,
+    allowedDomains: clientAllowedDomains,
+  });
 }
 
 export default function LoginPage() {
@@ -58,8 +44,10 @@ function LoginPageFallback() {
 function LoginPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [email, setEmail] = useState("");
+  const [account, setAccount] = useState("");
+  const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isMagicLinkSubmitting, setIsMagicLinkSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -92,8 +80,90 @@ function LoginPageContent() {
     });
   }, [isConfigured, nextPath, router]);
 
-  const handleMagicLinkLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handlePasswordLogin = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setError("");
+    setMessage("");
+
+    if (account.trim() === "admin" && password === "admin") {
+      setIsSubmitting(true);
+      try {
+        const response = await fetch("/api/auth/local-login", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ username: account, password }),
+        });
+
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => null)) as {
+            message?: string;
+          } | null;
+          throw new Error(payload?.message ?? "本地登录失败。");
+        }
+
+        router.replace(nextPath);
+        router.refresh();
+      } catch (loginError) {
+        setError(
+          loginError instanceof Error ? loginError.message : "登录失败，请重试。",
+        );
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    if (!isConfigured) {
+      setError("Supabase 环境变量未配置，无法登录。");
+      return;
+    }
+
+    if (!account) {
+      setError("请输入账号或邮箱地址。");
+      return;
+    }
+
+    if (!password) {
+      setError("请输入密码。");
+      return;
+    }
+
+    if (!isEmailAllowedOnClient(account)) {
+      setError("该邮箱不在允许的登录范围内。");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+        email: normalizeEmail(account),
+        password,
+      });
+
+      if (signInError) {
+        throw signInError;
+      }
+
+      const signedInEmail = data.user?.email || account;
+      if (!isEmailAllowedOnClient(signedInEmail)) {
+        await supabase.auth.signOut();
+        setError("该账号不在允许的登录范围内。");
+        return;
+      }
+
+      router.replace(nextPath);
+      router.refresh();
+    } catch (loginError) {
+      setError(loginError instanceof Error ? loginError.message : "登录失败，请重试。");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleMagicLinkLogin = async () => {
     setError("");
     setMessage("");
 
@@ -102,24 +172,24 @@ function LoginPageContent() {
       return;
     }
 
-    if (!email) {
+    if (!account) {
       setError("请输入邮箱地址。");
       return;
     }
 
-    if (!isEmailAllowedOnClient(email)) {
+    if (!isEmailAllowedOnClient(account)) {
       setError("该邮箱不在允许的登录范围内。");
       return;
     }
 
-    setIsSubmitting(true);
+    setIsMagicLinkSubmitting(true);
     try {
       const supabase = createSupabaseBrowserClient();
       const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(
         nextPath,
       )}`;
       const { error: signInError } = await supabase.auth.signInWithOtp({
-        email,
+        email: normalizeEmail(account),
         options: {
           emailRedirectTo: redirectTo,
         },
@@ -133,7 +203,7 @@ function LoginPageContent() {
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : "登录失败，请重试。");
     } finally {
-      setIsSubmitting(false);
+      setIsMagicLinkSubmitting(false);
     }
   };
 
@@ -145,20 +215,34 @@ function LoginPageContent() {
         </p>
         <h1 className="mt-2 text-2xl font-semibold">登录</h1>
         <p className="mt-2 text-sm text-foreground/70">
-          使用邮箱魔法链接登录，登录后才可访问与编辑 Watchlist。
+          使用授权邮箱和密码登录，登录后才可访问与编辑 Watchlist。
         </p>
 
-        <form onSubmit={handleMagicLinkLogin} className="mt-6 space-y-4">
+        <form onSubmit={handlePasswordLogin} className="mt-6 space-y-4">
           <div className="space-y-2">
             <label htmlFor="email" className="text-sm font-medium">
-              邮箱
+              账号 / 邮箱
             </label>
             <input
               id="email"
-              type="email"
-              placeholder="name@example.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              type="text"
+              placeholder="admin 或 name@example.com"
+              value={account}
+              onChange={(event) => setAccount(event.target.value)}
+              autoComplete="username"
+              className="w-full rounded-md border border-black/10 bg-transparent px-3 py-2 text-sm outline-none focus:border-[#1d4ed8] focus:ring-1 focus:ring-[#1d4ed8] dark:border-white/10"
+            />
+          </div>
+          <div className="space-y-2">
+            <label htmlFor="password" className="text-sm font-medium">
+              密码
+            </label>
+            <input
+              id="password"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
               className="w-full rounded-md border border-black/10 bg-transparent px-3 py-2 text-sm outline-none focus:border-[#1d4ed8] focus:ring-1 focus:ring-[#1d4ed8] dark:border-white/10"
             />
           </div>
@@ -168,9 +252,18 @@ function LoginPageContent() {
             disabled={isSubmitting || !isConfigured}
             className="w-full rounded-md bg-[#1d4ed8] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#1e40af] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isSubmitting ? "发送中..." : "发送登录链接"}
+            {isSubmitting ? "登录中..." : "登录"}
           </button>
         </form>
+
+        <button
+          type="button"
+          disabled={isMagicLinkSubmitting || !isConfigured}
+          onClick={handleMagicLinkLogin}
+          className="mt-3 w-full rounded-md border border-black/10 px-4 py-2 text-sm font-medium transition hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:hover:bg-white/[0.06]"
+        >
+          {isMagicLinkSubmitting ? "发送中..." : "改用邮箱登录链接"}
+        </button>
 
         {!isConfigured && (
           <p className="mt-4 text-sm text-amber-600 dark:text-amber-300">

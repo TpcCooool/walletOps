@@ -5,39 +5,24 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ConnectWalletButton } from "@/components/wallet/connect-wallet-button";
 import { dashboardNavigation } from "@/config/navigation";
+import {
+  isEmailAllowedByConfig,
+  parseCsv,
+} from "@/lib/auth/allowed-emails";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useWalletStore } from "@/lib/store/use-wallet-store";
 
-function parseCsv(value: string | undefined) {
-  return (value ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
+const clientAllowedEmails = parseCsv(process.env.NEXT_PUBLIC_ALLOWED_EMAILS);
+const clientAllowedDomains = parseCsv(
+  process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAINS,
+);
 
 function isEmailAllowedOnClient(email: string) {
-  const allowedEmails = parseCsv(process.env.NEXT_PUBLIC_ALLOWED_EMAILS).map(
-    (value) => value.toLowerCase(),
-  );
-  const allowedDomains = parseCsv(
-    process.env.NEXT_PUBLIC_ALLOWED_EMAIL_DOMAINS,
-  ).map((value) => value.toLowerCase());
-
-  if (allowedEmails.length === 0 && allowedDomains.length === 0) {
-    return true;
-  }
-
-  const normalized = email.trim().toLowerCase();
-  if (allowedEmails.includes(normalized)) {
-    return true;
-  }
-
-  const atIndex = normalized.lastIndexOf("@");
-  if (atIndex === -1) {
-    return false;
-  }
-
-  return allowedDomains.includes(normalized.slice(atIndex + 1));
+  return isEmailAllowedByConfig({
+    email,
+    allowedEmails: clientAllowedEmails,
+    allowedDomains: clientAllowedDomains,
+  });
 }
 
 export function DashboardShell({
@@ -99,15 +84,12 @@ export function DashboardShell({
   }, [hasLoaded, isSupabaseConfigured, loadWallets]);
 
   const handleLogout = async () => {
-    if (!isSupabaseConfigured) {
-      router.replace("/login");
-      return;
-    }
-
     setIsLoggingOut(true);
     try {
-      const supabase = createSupabaseBrowserClient();
-      await supabase.auth.signOut();
+      if (isSupabaseConfigured) {
+        const supabase = createSupabaseBrowserClient();
+        await supabase.auth.signOut();
+      }
       await fetch("/api/auth/logout", { method: "POST" });
       clearWallets();
       router.replace("/login");

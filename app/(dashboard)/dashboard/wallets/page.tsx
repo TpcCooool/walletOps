@@ -19,8 +19,15 @@ const demoWallets = [
 ] as const;
 
 export default function WalletsPage() {
-  const { wallets, addWallet, removeWallet, loadWallets, hasLoaded, isLoading, loadError } =
-    useWalletStore();
+  const {
+    wallets,
+    addWallet,
+    removeWallet,
+    loadWallets,
+    hasLoaded,
+    isLoading,
+    loadError,
+  } = useWalletStore();
   const chainId = useChainId();
   const [newAddress, setNewAddress] = useState("");
   const [newLabel, setNewLabel] = useState("");
@@ -35,7 +42,7 @@ export default function WalletsPage() {
     void loadWallets();
   }, [hasLoaded, isClient, loadWallets]);
 
-  const handleAddWallet = async (e: React.FormEvent) => {
+  const handleAddWallet = async (e: React.SubmitEvent) => {
     e.preventDefault();
     setError("");
 
@@ -49,7 +56,9 @@ export default function WalletsPage() {
       return;
     }
 
-    if (wallets.some((w) => w.address.toLowerCase() === newAddress.toLowerCase())) {
+    if (
+      wallets.some((w) => w.address.toLowerCase() === newAddress.toLowerCase())
+    ) {
       setError("Wallet is already in your watchlist.");
       return;
     }
@@ -62,26 +71,6 @@ export default function WalletsPage() {
 
     setNewAddress("");
     setNewLabel("");
-  };
-
-  const handleAddDemoWallet = async ({
-    address,
-    label,
-  }: {
-    address: string;
-    label: string;
-  }) => {
-    setError("");
-
-    if (wallets.some((w) => w.address.toLowerCase() === address.toLowerCase())) {
-      setError(`${label} is already in your watchlist.`);
-      return;
-    }
-
-    const created = await addWallet(address, label);
-    if (!created) {
-      setError(`Failed to add ${label}. Please retry.`);
-    }
   };
 
   const copyToClipboard = async (text: string) => {
@@ -104,9 +93,14 @@ export default function WalletsPage() {
       <div className="rounded-xl border border-black/10 bg-white shadow-sm dark:border-white/10 dark:bg-[#0f151d]">
         <div className="p-6 border-b border-black/10 dark:border-white/10">
           <h2 className="text-lg font-medium">Add New Wallet</h2>
-          <form onSubmit={handleAddWallet} className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start">
+          <form
+            onSubmit={handleAddWallet}
+            className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start"
+          >
             <div className="flex-1 space-y-2">
-              <label htmlFor="address" className="text-sm font-medium">Address</label>
+              <label htmlFor="address" className="text-sm font-medium">
+                Address
+              </label>
               <input
                 id="address"
                 type="text"
@@ -117,7 +111,9 @@ export default function WalletsPage() {
               />
             </div>
             <div className="flex-1 space-y-2">
-              <label htmlFor="label" className="text-sm font-medium">Label (Optional)</label>
+              <label htmlFor="label" className="text-sm font-medium">
+                Label (Optional)
+              </label>
               <input
                 id="label"
                 type="text"
@@ -137,19 +133,6 @@ export default function WalletsPage() {
               </button>
             </div>
           </form>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted-foreground">Demo wallets</span>
-            {demoWallets.map((wallet) => (
-              <button
-                key={wallet.address}
-                type="button"
-                onClick={() => void handleAddDemoWallet(wallet)}
-                className="rounded-md border border-black/10 px-3 py-1.5 text-sm font-medium transition hover:bg-black/[0.04] dark:border-white/10 dark:hover:bg-white/[0.06]"
-              >
-                Add {wallet.label}
-              </button>
-            ))}
-          </div>
           {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
         </div>
 
@@ -159,7 +142,9 @@ export default function WalletsPage() {
               Loading watchlist from cloud...
             </div>
           ) : loadError ? (
-            <div className="p-8 text-center text-sm text-red-500">{loadError}</div>
+            <div className="p-8 text-center text-sm text-red-500">
+              {loadError}
+            </div>
           ) : wallets.length === 0 ? (
             <div className="p-8 text-center text-sm text-muted-foreground">
               No wallets in your watchlist yet. Add one above to get started.
@@ -177,18 +162,25 @@ export default function WalletsPage() {
               </thead>
               <tbody className="divide-y divide-black/10 dark:divide-white/10">
                 {wallets.map((wallet) => (
-                  <tr key={wallet.address} className="hover:bg-black/[0.02] dark:hover:bg-white/[0.02]">
+                  <tr
+                    key={wallet.address}
+                    className="hover:bg-black/[0.02] dark:hover:bg-white/[0.02]"
+                  >
                     <td className="px-6 py-4">
                       <span className="inline-flex items-center rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900/30 dark:text-blue-300">
                         {wallet.label}
                       </span>
                     </td>
-                    <td className="px-6 py-4 font-mono">{shortAddress(wallet.address)}</td>
+                    <td className="px-6 py-4 font-mono">
+                      {shortAddress(wallet.address)}
+                    </td>
                     <td className="px-6 py-4 text-foreground/70">
                       {new Date(wallet.addedAt).toLocaleDateString()}
                     </td>
                     <td className="px-6 py-4 font-medium">
-                      <WalletBalance address={wallet.address as `0x${string}`} />
+                      <WalletBalance
+                        address={wallet.address as `0x${string}`}
+                      />
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end gap-2">

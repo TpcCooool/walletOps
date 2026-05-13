@@ -63,7 +63,7 @@ function isEtherscanRateLimit(payload: unknown) {
 
 export const etherscanApi = axios.create({
   baseURL: process.env.ETHERSCAN_API_URL?.trim() || defaultEtherscanApiUrl,
-  timeout: 10000,
+  timeout: 60000,
 });
 
 // Add interceptor to automatically inject API key and handle proxies if needed

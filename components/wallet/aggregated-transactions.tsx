@@ -2,13 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { useChainId } from "wagmi";
 import { useWalletStore } from "@/lib/store/use-wallet-store";
 import { internalApi } from "@/lib/api/client";
 import { useIsClient } from "@/hooks/use-is-client";
 import { shortAddress, formatDateTime } from "@/lib/format";
 import { ExternalLink, ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { formatEther } from "viem";
-import { getExplorerTxUrl, getNativeCurrencySymbolByChainId } from "@/lib/chains";
+import {
+  getExplorerTxUrl,
+  getNativeCurrencySymbolByChainId,
+  getSupportedChainById,
+} from "@/lib/chains";
 
 type EtherscanTransaction = {
   blockNumber: string;
@@ -20,6 +25,12 @@ type EtherscanTransaction = {
   isError: string;
   txreceipt_status: string;
   functionName: string;
+  methodId?: string;
+  input?: string;
+  asset?: string;
+  valueFormatted?: string;
+  category?: string;
+  contractAddress?: string | null;
 };
 
 type WalletTxData = {
@@ -53,8 +64,41 @@ function getErrorMessage(error: unknown) {
   return "Failed to fetch transactions";
 }
 
+function getTxMethod(tx: EtherscanTransaction) {
+  if (tx.category) {
+    return tx.category;
+  }
+
+  if (tx.functionName) {
+    return tx.functionName.split("(")[0] || tx.functionName;
+  }
+
+  if (tx.methodId && tx.methodId !== "0x") {
+    return tx.methodId;
+  }
+
+  if (tx.input && tx.input !== "0x") {
+    return "Contract Call";
+  }
+
+  return "Transfer";
+}
+
+function getCounterparty(tx: AggregatedTx) {
+  return tx.isOutbound ? tx.to : tx.from;
+}
+
+function getTxAmount(tx: AggregatedTx) {
+  if (tx.valueFormatted) {
+    return tx.valueFormatted;
+  }
+
+  return Number(formatEther(BigInt(tx.value))).toFixed(4);
+}
+
 export function AggregatedTransactions() {
   const isClient = useIsClient();
+  const chainId = useChainId();
   const walletKeys = useWalletStore(
     useShallow((state) =>
       state.wallets.map((wallet) => `${wallet.address}\u0000${wallet.label}`),
@@ -100,7 +144,7 @@ export function AggregatedTransactions() {
 
         try {
           const walletData = await internalApi.get(
-            `/wallets/${wallet.address}/transactions`,
+            `/wallets/${wallet.address}/transactions?chainId=${chainId}`,
             { signal: abortController.signal },
           );
           results.push(walletData as unknown as WalletTxData);
@@ -143,7 +187,7 @@ export function AggregatedTransactions() {
       isCancelled = true;
       abortController.abort();
     };
-  }, [isClient, wallets]);
+  }, [chainId, isClient, wallets]);
 
   if (!isClient) return null;
 
@@ -201,10 +245,13 @@ export function AggregatedTransactions() {
               <thead className="border-b border-black/10 bg-black/5 text-foreground/70 dark:border-white/10 dark:bg-white/5">
                 <tr>
                   <th className="px-6 py-3 font-medium">Wallet</th>
-                  <th className="px-6 py-3 font-medium">Type</th>
-                  <th className="px-6 py-3 font-medium">Hash</th>
+                  <th className="px-6 py-3 font-medium">Action</th>
+                  <th className="px-6 py-3 font-medium">Asset</th>
+                  <th className="px-6 py-3 font-medium">Amount</th>
+                  <th className="px-6 py-3 font-medium">Counterparty</th>
+                  <th className="px-6 py-3 font-medium">Method</th>
+                  <th className="px-6 py-3 font-medium">Chain</th>
                   <th className="px-6 py-3 font-medium">Time</th>
-                  <th className="px-6 py-3 font-medium">Value</th>
                   <th className="px-6 py-3 font-medium">Status</th>
                 </tr>
               </thead>
@@ -228,8 +275,15 @@ export function AggregatedTransactions() {
                         </span>
                       )}
                     </td>
+                    <td className="px-6 py-4 font-medium">
+                      {tx.asset ?? getNativeCurrencySymbolByChainId(tx.chainId)}
+                    </td>
+                    <td className="px-6 py-4 font-mono font-medium">
+                      {getTxAmount(tx)}
+                    </td>
                     <td className="px-6 py-4">
                       {(() => {
+                        const counterparty = getCounterparty(tx);
                         const txExplorerUrl = getExplorerTxUrl(tx.chainId, tx.hash);
                         return txExplorerUrl ? (
                       <a
@@ -238,20 +292,46 @@ export function AggregatedTransactions() {
                         rel="noopener noreferrer"
                         className="flex items-center gap-1 font-mono text-[#1d4ed8] hover:underline dark:text-[#3b82f6]"
                       >
-                        {shortAddress(tx.hash)}
+                        {counterparty ? shortAddress(counterparty) : "Contract Creation"}
                         <ExternalLink className="h-3 w-3" />
                       </a>
                         ) : (
-                          <span className="font-mono">{shortAddress(tx.hash)}</span>
+                          <span className="font-mono">
+                            {counterparty ? shortAddress(counterparty) : "Contract Creation"}
+                          </span>
                         );
                       })()}
                     </td>
-                    <td className="px-6 py-4 text-foreground/70">
-                      {formatDateTime(Number(tx.timeStamp) * 1000)}
+                    <td className="px-6 py-4">
+                      <span className="rounded bg-black/5 px-2 py-1 text-xs font-medium dark:bg-white/10">
+                        {getTxMethod(tx)}
+                      </span>
                     </td>
-                    <td className="px-6 py-4 font-mono font-medium">
-                      {Number(formatEther(BigInt(tx.value))).toFixed(4)}{" "}
-                      {getNativeCurrencySymbolByChainId(tx.chainId)}
+                    <td className="px-6 py-4 text-foreground/70">
+                      {getSupportedChainById(tx.chainId)?.name ?? `Chain ${tx.chainId}`}
+                    </td>
+                    <td className="px-6 py-4 text-foreground/70">
+                      <div className="flex flex-col gap-1">
+                        <span>{formatDateTime(Number(tx.timeStamp) * 1000)}</span>
+                        {(() => {
+                          const txExplorerUrl = getExplorerTxUrl(tx.chainId, tx.hash);
+                          return txExplorerUrl ? (
+                            <a
+                              href={txExplorerUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-1 font-mono text-xs text-[#1d4ed8] hover:underline dark:text-[#3b82f6]"
+                            >
+                              {shortAddress(tx.hash)}
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          ) : (
+                            <span className="font-mono text-xs">
+                              {shortAddress(tx.hash)}
+                            </span>
+                          );
+                        })()}
+                      </div>
                     </td>
                     <td className="px-6 py-4">
                       {tx.isError === "1" ? (
