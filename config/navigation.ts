@@ -8,8 +8,8 @@ import {
 
 export const dashboardNavigation = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Approvals", href: "/dashboard/approvals", icon: ShieldAlert },
   { label: "Wallets", href: "/dashboard/wallets", icon: Wallet },
   { label: "Tokens", href: "/dashboard/tokens", icon: Coins },
   { label: "Transactions", href: "/dashboard/transactions", icon: ArrowRightLeft },
-  { label: "Approvals", href: "/dashboard/approvals", icon: ShieldAlert },
 ] as const;

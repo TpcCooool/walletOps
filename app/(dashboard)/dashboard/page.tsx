@@ -7,7 +7,7 @@ export default function DashboardPage() {
       <PageHeader
         eyebrow="Overview"
         title="WalletOps Console"
-        description="A comprehensive dashboard to monitor multi-wallet assets, tokens, and transactions."
+        description="ERC20 Approval Risk Monitor — scan watched wallets for risky allowances, then revoke on-chain. Built on wagmi · viem · RainbowKit."
       />
 
       <WalletOverview />
