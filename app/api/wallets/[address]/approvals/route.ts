@@ -241,46 +241,65 @@ export async function GET(request: Request, { params }: RouteContext) {
       maxTokens: Number.isFinite(maxApprovalTokens) ? maxApprovalTokens : 25,
     });
 
-    const approvals = await Promise.all(
-      tokens.flatMap((token) =>
-        knownSpenders.map(async (spender) => {
-          const allowance = await publicClient.readContract({
-            address: token.contractAddress,
-            abi: erc20Abi,
-            functionName: "allowance",
-            args: [owner, spender.address],
-          });
-
-          if (allowance === BigInt(0)) {
-            return null;
-          }
-
-          const allowanceFormatted = formatUnits(allowance, token.decimals);
-          const numericAllowance = Number(allowanceFormatted);
-          const riskLevel = getRiskLevel(
-            allowance,
-            Number.isFinite(numericAllowance)
-              ? numericAllowance
-              : Number.MAX_SAFE_INTEGER,
-          );
-
-          return {
-            tokenAddress: token.contractAddress,
-            tokenSymbol: token.symbol,
-            tokenDecimals: token.decimals,
-            spender: spender.address,
-            spenderLabel: spender.label,
-            allowanceRaw: allowance.toString(),
-            allowanceFormatted,
-            riskLevel,
-            riskReason: getRiskReason(riskLevel),
-            explorerUrl: `${chainConfig.chain.blockExplorers.default.url}/token/${token.contractAddress}?a=${owner}`,
-          } satisfies ApprovalRow;
-        }),
-      ),
+    const allowanceCalls = tokens.flatMap((token) =>
+      knownSpenders.map((spender) => ({
+        token,
+        spender,
+        contract: {
+          address: token.contractAddress,
+          abi: erc20Abi,
+          functionName: "allowance" as const,
+          args: [owner, spender.address] as const,
+        },
+      })),
     );
 
-    const rows = approvals
+    // Use a single multicall instead of N parallel readContract calls. This
+    // avoids provider rate limits (HTTP 429 from hundreds of concurrent reads)
+    // and, with allowFailure, tolerates non-standard "tokens" (spam/proxy
+    // contracts surfaced by the balances API) whose allowance() reverts —
+    // otherwise one bad token would fail the entire chain scan.
+    const allowanceResults = await publicClient.multicall({
+      contracts: allowanceCalls.map((call) => call.contract),
+      allowFailure: true,
+    });
+
+    const rows = allowanceCalls
+      .map((call, index) => {
+        const result = allowanceResults[index];
+
+        if (!result || result.status !== "success") {
+          return null;
+        }
+
+        const allowance = result.result as bigint;
+
+        if (allowance === BigInt(0)) {
+          return null;
+        }
+
+        const allowanceFormatted = formatUnits(allowance, call.token.decimals);
+        const numericAllowance = Number(allowanceFormatted);
+        const riskLevel = getRiskLevel(
+          allowance,
+          Number.isFinite(numericAllowance)
+            ? numericAllowance
+            : Number.MAX_SAFE_INTEGER,
+        );
+
+        return {
+          tokenAddress: call.token.contractAddress,
+          tokenSymbol: call.token.symbol,
+          tokenDecimals: call.token.decimals,
+          spender: call.spender.address,
+          spenderLabel: call.spender.label,
+          allowanceRaw: allowance.toString(),
+          allowanceFormatted,
+          riskLevel,
+          riskReason: getRiskReason(riskLevel),
+          explorerUrl: `${chainConfig.chain.blockExplorers.default.url}/token/${call.token.contractAddress}?a=${owner}`,
+        } satisfies ApprovalRow;
+      })
       .filter((item): item is ApprovalRow => item !== null)
       .sort((a, b) => {
         const riskWeight = { unlimited: 3, high: 2, normal: 1 };
