@@ -15,7 +15,8 @@ Built as a portfolio-grade Web3 DApp covering the full on-chain interaction loop
 - **Revoke on-chain**: calls `approve(spender, 0)` via connected wallet through `useWriteContract`
 - **Transaction tracking**: `useWaitForTransactionReceipt` — waiting signature → confirming → success / failed states
 - **Multi-wallet**: scans all addresses in the watchlist simultaneously via `Promise.all`
-- **Explorer links**: per-token Etherscan / Basescan / Arbiscan links
+- **Multi-chain**: a chain selector lets you scan Ethereum, Arbitrum, Optimism, BNB Chain, Base, or Polygon — without connecting or switching a wallet
+- **Explorer links**: per-token Etherscan / Arbiscan / Optimistic Etherscan / BscScan / Basescan / Polygonscan links
 
 ## Supporting Features
 
@@ -23,7 +24,7 @@ Built as a portfolio-grade Web3 DApp covering the full on-chain interaction loop
 - **Token Portfolio**: ERC20 balances via Alchemy Token API, enriched with symbol, name, decimals, and logo
 - **Transaction Activity**: recent watched-wallet transactions via Etherscan-compatible APIs
 - **Quick Transfer**: send native ETH from a connected wallet (wagmi `useSendTransaction`)
-- **Chain Support**: Ethereum, Sepolia, Base, Arbitrum — chain-aware Alchemy RPC routing
+- **Chain Support**: Ethereum, Arbitrum, Optimism, BNB Chain, Base, Polygon (+ Sepolia testnet) — chain-aware Alchemy RPC routing. One `ALCHEMY_API_KEY` covers server-side scans on all chains.
 
 ## Tech Stack
 

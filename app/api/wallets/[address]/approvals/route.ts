@@ -57,6 +57,59 @@ const mainnetKnownSpenders = [
   },
 ] as const;
 
+// Uniswap V3 SwapRouter02 is deployed at the same address on Arbitrum,
+// Optimism, Polygon, and Base.
+const uniswapV3SwapRouter02 = {
+  address: "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+  label: "Uniswap V3 SwapRouter02",
+} as const;
+
+const oneInchAggregationRouterV5 = {
+  address: "0x1111111254EEB25477B68fb85Ed929f73A960582",
+  label: "1inch Aggregation Router v5",
+} as const;
+
+const arbitrumKnownSpenders = [
+  uniswapV3SwapRouter02,
+  oneInchAggregationRouterV5,
+] as const;
+
+const optimismKnownSpenders = [
+  uniswapV3SwapRouter02,
+  oneInchAggregationRouterV5,
+] as const;
+
+const baseKnownSpenders = [uniswapV3SwapRouter02] as const;
+
+const polygonKnownSpenders = [
+  uniswapV3SwapRouter02,
+  oneInchAggregationRouterV5,
+] as const;
+
+const bscKnownSpenders = [
+  {
+    address: "0x10ED43C718714eb63d5aA57B78B54704E256024E",
+    label: "PancakeSwap V2 Router",
+  },
+  {
+    address: "0x13f4EA83D0bd40E75C8222255bc855a974568Dd4",
+    label: "PancakeSwap V3 SmartRouter",
+  },
+  oneInchAggregationRouterV5,
+] as const;
+
+const chainKnownSpenders: Record<
+  number,
+  readonly { address: string; label: string }[]
+> = {
+  1: mainnetKnownSpenders,
+  10: optimismKnownSpenders,
+  56: bscKnownSpenders,
+  137: polygonKnownSpenders,
+  8453: baseKnownSpenders,
+  42161: arbitrumKnownSpenders,
+};
+
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -91,7 +144,7 @@ function getConfiguredKnownSpenders() {
 function getKnownSpenders(chainId: number) {
   const defaultSpenders: KnownSpender[] = [
     ...sharedKnownSpenders,
-    ...(chainId === 1 ? mainnetKnownSpenders : []),
+    ...(chainKnownSpenders[chainId] ?? []),
   ].map((spender) => ({
       address: getAddress(spender.address),
       label: spender.label,

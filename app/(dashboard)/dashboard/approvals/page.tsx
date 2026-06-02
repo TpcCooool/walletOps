@@ -10,7 +10,7 @@ import { shortAddress, formatTokenAmount } from "@/lib/format";
 import { ExternalLink, ShieldAlert } from "lucide-react";
 import { erc20Abi } from "viem";
 import { useChainId, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
-import { getSupportedChainById } from "@/lib/chains";
+import { getSupportedChainById, mainnetChains } from "@/lib/chains";
 
 type ApprovalRow = {
   tokenAddress: string;
@@ -54,7 +54,13 @@ const riskColors: Record<ApprovalRow["riskLevel"], string> = {
 
 export default function ApprovalsPage() {
   const isClient = useIsClient();
-  const chainId = useChainId();
+  const connectedChainId = useChainId();
+  // Scan target chain. Defaults to the connected wallet's chain, but the user
+  // can override it with the chain selector to inspect any supported chain
+  // without connecting (or switching) a wallet.
+  const [selectedChainId, setSelectedChainId] =
+    useState<number>(connectedChainId);
+  const chainId = selectedChainId;
   const chainName = getSupportedChainById(chainId)?.name ?? `Chain ${chainId}`;
   const walletKeys = useWalletStore(
     useShallow((state) =>
@@ -97,6 +103,9 @@ export default function ApprovalsPage() {
     const fetchApprovals = async () => {
       setIsLoading(true);
       setError("");
+      // Clear previous chain's results so a failed switch never shows stale
+      // summary numbers next to an error.
+      setData([]);
       try {
         const responses = await Promise.all(
           wallets.map((wallet) =>
@@ -174,6 +183,27 @@ export default function ApprovalsPage() {
         title="Token Approvals"
         description={`Check current ERC20 allowances for watched wallets on ${chainName}. This MVP focuses on known spender risk, not full historical approval indexing.`}
       />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium text-muted-foreground">
+          Scan chain:
+        </span>
+        {mainnetChains.map((chain) => (
+          <button
+            key={chain.id}
+            type="button"
+            onClick={() => setSelectedChainId(chain.id)}
+            className={[
+              "rounded-full border px-3 py-1.5 text-sm font-medium transition",
+              selectedChainId === chain.id
+                ? "border-[#1d4ed8] bg-[#1d4ed8] text-white"
+                : "border-black/10 text-foreground/70 hover:bg-black/[0.04] dark:border-white/10 dark:hover:bg-white/[0.06]",
+            ].join(" ")}
+          >
+            {chain.name}
+          </button>
+        ))}
+      </div>
 
       {wallets.length === 0 ? (
         <div className="rounded-xl border border-black/10 bg-white p-8 text-center text-sm text-muted-foreground shadow-sm dark:border-white/10 dark:bg-[#0f151d]">

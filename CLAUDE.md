@@ -34,8 +34,11 @@ The `coverageNotice` field in the API response makes this explicit. Keep it ther
 
 ## Conventions
 
-- Server-side Alchemy key in `ALCHEMY_API_KEY` (never `NEXT_PUBLIC_`)
+- Server-side Alchemy key in `ALCHEMY_API_KEY` (never `NEXT_PUBLIC_`). One key covers all supported chains server-side.
 - All chain-aware RPC routing goes through `lib/alchemy-token-api.ts`
+- Supported EVM chains: Ethereum, Arbitrum, Optimism, BNB Chain, Base, Polygon (+ Sepolia). wagmi chains live in `app/providers.tsx`; scan-chain metadata in `lib/chains.ts`; per-chain known spenders in the approvals route.
+- The Approvals page has a chain selector (`mainnetChains`) — scans run against the selected chain independent of wallet connection.
+- This is an EVM-only project. Do NOT add Solana / non-EVM chains: they need a separate stack (SPL delegate model, Phantom, @solana/web3.js) that RainbowKit/wagmi/viem do not support.
 - API responses use `apiError()` / `createRequestId()` from `lib/api/response.ts`
 - `useIsClient()` guards any wagmi hook usage in client components
 - CORS restricted by default via `lib/api/cors.ts`
