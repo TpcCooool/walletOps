@@ -47,4 +47,3 @@ The `coverageNotice` field in the API response makes this explicit. Keep it ther
 
 - Put `ALCHEMY_API_KEY` in a `NEXT_PUBLIC_` variable
 - Skip the `coverageNotice` in approval API responses
-- Add the Contracts route to navigation without verifying the ABI panel is complete

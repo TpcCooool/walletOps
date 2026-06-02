@@ -33,19 +33,24 @@ export default function SettingsPage() {
         <h2 className="text-base font-semibold">RPC Key Risk & Provider Guardrails</h2>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-foreground/80">
           <li>
-            `NEXT_PUBLIC_*` 会暴露给浏览器，若 URL 内含 provider key，任何访客都能提取并滥用。
+            `NEXT_PUBLIC_*` values are exposed to the browser — if a URL embeds a
+            provider key, any visitor can extract and abuse it.
           </li>
           <li>
-            Token / Approval 扫描使用服务端私有 `ALCHEMY_API_KEY`；浏览器侧 RPC 仅用于钱包连接和基础链状态。
+            Token / approval scans use the server-side private `ALCHEMY_API_KEY`;
+            browser-side RPC is only used for wallet connection and basic chain
+            state.
           </li>
           <li>
-            若生产必须使用公开 RPC key，请在 Alchemy 侧配置域名白名单、QPS 限流和告警。
+            If you must use a public RPC key in production, configure domain
+            allowlists, QPS rate limits, and alerts on the Alchemy side.
           </li>
           <li>
-            Etherscan 调用最小间隔（`ETHERSCAN_MIN_INTERVAL_MS`）：{etherscanMinIntervalMs} ms。
+            Minimum Etherscan call interval (`ETHERSCAN_MIN_INTERVAL_MS`):{" "}
+            {etherscanMinIntervalMs} ms.
           </li>
           <li>
-            API CORS 白名单（`CORS_ALLOWED_ORIGINS`）：{corsAllowedOrigins}。
+            API CORS allowlist (`CORS_ALLOWED_ORIGINS`): {corsAllowedOrigins}.
           </li>
         </ul>
         <div className="mt-4 grid gap-3 md:grid-cols-2">

@@ -41,33 +41,35 @@ export function QuickTransfer() {
       </p>
 
       <form onSubmit={handleSend} className="mt-5 space-y-4">
-        <div>
-          <label className="text-sm font-medium">Recipient Address</label>
-          <input
-            value={to}
-            onChange={(e) => setTo(e.target.value.trim())}
-            placeholder="0x..."
-            className="mt-1 w-full rounded-md border border-black/10 bg-transparent px-3 py-2 font-mono text-sm dark:border-white/10"
-            required
-          />
-        </div>
-        <div>
-          <label className="text-sm font-medium">Amount ({nativeSymbol})</label>
-          <input
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder="0.01"
-            type="number"
-            step="any"
-            className="mt-1 w-full rounded-md border border-black/10 bg-transparent px-3 py-2 text-sm dark:border-white/10"
-            required
-          />
+        <div className="grid gap-4 sm:grid-cols-[1fr_220px]">
+          <div>
+            <label className="text-sm font-medium">Recipient Address</label>
+            <input
+              value={to}
+              onChange={(e) => setTo(e.target.value.trim())}
+              placeholder="0x..."
+              className="mt-1 w-full rounded-md border border-black/10 bg-transparent px-3 py-2 font-mono text-sm outline-none transition focus:border-[#1d4ed8] dark:border-white/10"
+              required
+            />
+          </div>
+          <div>
+            <label className="text-sm font-medium">Amount ({nativeSymbol})</label>
+            <input
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="0.01"
+              type="number"
+              step="any"
+              className="mt-1 w-full rounded-md border border-black/10 bg-transparent px-3 py-2 text-sm outline-none transition focus:border-[#1d4ed8] dark:border-white/10"
+              required
+            />
+          </div>
         </div>
 
         <button
           type="submit"
           disabled={isPending || isConfirming || !isAddress(to) || !amount}
-          className="w-full rounded-md bg-[#1d4ed8] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#1e40af] disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full rounded-md bg-[#1d4ed8] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#1e40af] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
         >
           {isPending ? "Confirming in Wallet..." : isConfirming ? "Waiting for network..." : "Send Transaction"}
         </button>

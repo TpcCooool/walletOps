@@ -124,9 +124,7 @@ export function WalletOverview() {
       </div>
 
       {/* Quick Transfer */}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <QuickTransfer />
-      </div>
+      <QuickTransfer />
     </div>
   );
 }

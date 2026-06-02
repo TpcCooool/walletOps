@@ -134,6 +134,21 @@ export default function WalletsPage() {
             </div>
           </form>
           {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
+          {isClient && wallets.length === 0 ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Try a demo wallet:</span>
+              {demoWallets.map((demo) => (
+                <button
+                  key={demo.address}
+                  type="button"
+                  onClick={() => void addWallet(demo.address, demo.label)}
+                  className="rounded-md border border-black/10 px-3 py-1.5 font-medium transition hover:bg-black/[0.04] dark:border-white/10 dark:hover:bg-white/[0.06]"
+                >
+                  + {demo.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <div className="overflow-x-auto">

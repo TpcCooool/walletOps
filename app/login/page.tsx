@@ -34,8 +34,8 @@ function LoginPageFallback() {
   return (
     <main className="min-h-screen bg-[#f7f8fa] px-4 py-12 text-[#111827] dark:bg-[#0b0f14] dark:text-[#f8fafc]">
       <section className="mx-auto w-full max-w-md rounded-xl border border-black/10 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-[#0f151d]">
-        <h1 className="text-2xl font-semibold">登录</h1>
-        <p className="mt-2 text-sm text-foreground/70">加载中...</p>
+        <h1 className="text-2xl font-semibold">Sign in</h1>
+        <p className="mt-2 text-sm text-foreground/70">Loading...</p>
       </section>
     </main>
   );
@@ -100,14 +100,16 @@ function LoginPageContent() {
           const payload = (await response.json().catch(() => null)) as {
             message?: string;
           } | null;
-          throw new Error(payload?.message ?? "本地登录失败。");
+          throw new Error(payload?.message ?? "Local sign-in failed.");
         }
 
         router.replace(nextPath);
         router.refresh();
       } catch (loginError) {
         setError(
-          loginError instanceof Error ? loginError.message : "登录失败，请重试。",
+          loginError instanceof Error
+            ? loginError.message
+            : "Sign-in failed. Please try again.",
         );
       } finally {
         setIsSubmitting(false);
@@ -116,22 +118,22 @@ function LoginPageContent() {
     }
 
     if (!isConfigured) {
-      setError("Supabase 环境变量未配置，无法登录。");
+      setError("Supabase environment variables are not configured.");
       return;
     }
 
     if (!account) {
-      setError("请输入账号或邮箱地址。");
+      setError("Please enter your account or email.");
       return;
     }
 
     if (!password) {
-      setError("请输入密码。");
+      setError("Please enter your password.");
       return;
     }
 
     if (!isEmailAllowedOnClient(account)) {
-      setError("该邮箱不在允许的登录范围内。");
+      setError("This email is not on the allowlist.");
       return;
     }
 
@@ -150,14 +152,18 @@ function LoginPageContent() {
       const signedInEmail = data.user?.email || account;
       if (!isEmailAllowedOnClient(signedInEmail)) {
         await supabase.auth.signOut();
-        setError("该账号不在允许的登录范围内。");
+        setError("This account is not on the allowlist.");
         return;
       }
 
       router.replace(nextPath);
       router.refresh();
     } catch (loginError) {
-      setError(loginError instanceof Error ? loginError.message : "登录失败，请重试。");
+      setError(
+        loginError instanceof Error
+          ? loginError.message
+          : "Sign-in failed. Please try again.",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -168,17 +174,17 @@ function LoginPageContent() {
     setMessage("");
 
     if (!isConfigured) {
-      setError("Supabase 环境变量未配置，无法登录。");
+      setError("Supabase environment variables are not configured.");
       return;
     }
 
     if (!account) {
-      setError("请输入邮箱地址。");
+      setError("Please enter your email.");
       return;
     }
 
     if (!isEmailAllowedOnClient(account)) {
-      setError("该邮箱不在允许的登录范围内。");
+      setError("This email is not on the allowlist.");
       return;
     }
 
@@ -199,9 +205,15 @@ function LoginPageContent() {
         throw signInError;
       }
 
-      setMessage("登录链接已发送到你的邮箱，请点击邮件中的链接完成登录。");
+      setMessage(
+        "A sign-in link has been sent to your email. Open it to finish signing in.",
+      );
     } catch (loginError) {
-      setError(loginError instanceof Error ? loginError.message : "登录失败，请重试。");
+      setError(
+        loginError instanceof Error
+          ? loginError.message
+          : "Sign-in failed. Please try again.",
+      );
     } finally {
       setIsMagicLinkSubmitting(false);
     }
@@ -213,20 +225,21 @@ function LoginPageContent() {
         <p className="text-xs font-medium uppercase tracking-[0.12em] text-[#1d4ed8] dark:text-[#3b82f6]">
           WalletOps Console
         </p>
-        <h1 className="mt-2 text-2xl font-semibold">登录</h1>
+        <h1 className="mt-2 text-2xl font-semibold">Sign in</h1>
         <p className="mt-2 text-sm text-foreground/70">
-          使用授权邮箱和密码登录，登录后才可访问与编辑 Watchlist。
+          Sign in with an authorized email and password to access and edit your
+          watchlist.
         </p>
 
         <form onSubmit={handlePasswordLogin} className="mt-6 space-y-4">
           <div className="space-y-2">
             <label htmlFor="email" className="text-sm font-medium">
-              账号 / 邮箱
+              Account / Email
             </label>
             <input
               id="email"
               type="text"
-              placeholder="admin 或 name@example.com"
+              placeholder="admin or name@example.com"
               value={account}
               onChange={(event) => setAccount(event.target.value)}
               autoComplete="username"
@@ -235,7 +248,7 @@ function LoginPageContent() {
           </div>
           <div className="space-y-2">
             <label htmlFor="password" className="text-sm font-medium">
-              密码
+              Password
             </label>
             <input
               id="password"
@@ -252,7 +265,7 @@ function LoginPageContent() {
             disabled={isSubmitting || !isConfigured}
             className="w-full rounded-md bg-[#1d4ed8] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#1e40af] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isSubmitting ? "登录中..." : "登录"}
+            {isSubmitting ? "Signing in..." : "Sign in"}
           </button>
         </form>
 
@@ -262,18 +275,19 @@ function LoginPageContent() {
           onClick={handleMagicLinkLogin}
           className="mt-3 w-full rounded-md border border-black/10 px-4 py-2 text-sm font-medium transition hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:hover:bg-white/[0.06]"
         >
-          {isMagicLinkSubmitting ? "发送中..." : "改用邮箱登录链接"}
+          {isMagicLinkSubmitting ? "Sending..." : "Use email magic link"}
         </button>
 
         {!isConfigured && (
           <p className="mt-4 text-sm text-amber-600 dark:text-amber-300">
-            请先在 `.env.local` 中配置 `NEXT_PUBLIC_SUPABASE_URL` 与
-            `NEXT_PUBLIC_SUPABASE_ANON_KEY`（或 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`）。
+            Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+            (or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) in `.env.local`. You can
+            also sign in locally with admin / admin in development.
           </p>
         )}
         {loginError === "email_not_allowed" ? (
           <p className="mt-4 text-sm text-red-600">
-            该账号不在允许的登录范围内，请使用授权邮箱登录。
+            This account is not on the allowlist. Please use an authorized email.
           </p>
         ) : null}
         {message && <p className="mt-4 text-sm text-emerald-600">{message}</p>}
