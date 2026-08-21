@@ -1,3 +1,24 @@
+/**
+ * approvals route — 钱包授权额度检查 API
+ * approvals route — wallet allowance/approval checking API endpoint
+ *
+ * 这个路由用于扫描指定钱包地址的 ERC20 Token 授权情况，评估潜在风险等级。
+ * This route scans ERC20 token approvals for a given wallet address and assesses potential risk levels.
+ * 主要用于：
+ * Primarily used for:
+ *  1. 检测钱包对已知 DeFi 协议（Uniswap、1inch、PancakeSwap 等）的授权额度
+ *     Detecting wallet allowances to known DeFi protocols (Uniswap, 1inch, PancakeSwap, etc.)
+ *  2. 评估授权风险（无限授权 / 高额授权 / 正常授权）
+ *     Assessing approval risk (unlimited / high / normal allowances)
+ *  3. 通过 multicall 批量查询避免 RPC 限流
+ *     Using multicall batch queries to avoid RPC rate limits
+ *  4. 支持多链环境下的授权检查
+ *     Supporting approval checks across multi-chain environments
+ *
+ * 采用 Alchemy Token API + 已知 Spender 名单 + ERC20 allowance 方法组合实现。
+ * Implemented using Alchemy Token API + known spender list + ERC20 allowance method.
+ */
+
 import { NextResponse } from "next/server";
 import { erc20Abi, formatUnits, getAddress, isAddress, type Address } from "viem";
 import {
@@ -57,8 +78,6 @@ const mainnetKnownSpenders = [
   },
 ] as const;
 
-// Uniswap V3 SwapRouter02 is deployed at the same address on Arbitrum,
-// Optimism, Polygon, and Base.
 const uniswapV3SwapRouter02 = {
   address: "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
   label: "Uniswap V3 SwapRouter02",
@@ -110,10 +129,34 @@ const chainKnownSpenders: Record<
   42161: arbitrumKnownSpenders,
 };
 
+/**
+ * 错误信息提取 — 从异常对象获取可读错误消息
+ * Error message extractor — obtain readable error message from exception object
+ *
+ * 统一将任意类型的错误对象转换为字符串消息，便于日志记录和返回。
+ * Uniformly converts any type of error object to a string message for logging and responses.
+ *
+ * @param error - 任意类型的异常对象
+ * @param error - Exception object of any type
+ * @returns 错误消息字符串
+ * @returns Error message string
+ */
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * 已知 Spender 字符串解析 — 将 "地址:标签" 格式解析为结构化对象
+ * Known spender string parser — parse "address:label" format into structured object
+ *
+ * 从环境变量配置字符串中解析自定义已知 Spender，验证地址有效性后返回。
+ * Parses custom known spenders from environment variable config strings, validating address format.
+ *
+ * @param value - 格式为 "0xAddress:Label" 的字符串
+ * @param value - String in "0xAddress:Label" format
+ * @returns 解析成功返回 KnownSpender 对象，失败返回 null
+ * @returns KnownSpender object on success, null on failure
+ */
 function parseKnownSpender(value: string): KnownSpender | null {
   const [addressInput, ...labelParts] = value.split(":");
   const label = labelParts.join(":").trim();
@@ -128,6 +171,16 @@ function parseKnownSpender(value: string): KnownSpender | null {
   };
 }
 
+/**
+ * 自定义已知 Spender 获取 — 从环境变量读取并解析配置
+ * Custom known spender fetcher — read and parse config from environment variables
+ *
+ * 读取 APPROVAL_KNOWN_SPENDERS 环境变量，支持逗号分隔的多个 Spender 配置。
+ * Reads the APPROVAL_KNOWN_SPENDERS env var, supporting comma-separated multiple spender configs.
+ *
+ * @returns 已验证格式的自定义 Spender 数组
+ * @returns Array of validated custom spender objects
+ */
 function getConfiguredKnownSpenders() {
   const rawValue = process.env.APPROVAL_KNOWN_SPENDERS?.trim();
 
@@ -141,6 +194,18 @@ function getConfiguredKnownSpenders() {
     .filter((item): item is KnownSpender => item !== null);
 }
 
+/**
+ * 已知 Spender 列表合并 — 整合内置和自定义 Spender 并去重
+ * Known spender list merger — combine built-in and custom spenders with deduplication
+ *
+ * 根据指定链 ID 获取对应链的内置 Spender，合并通用 Spender 和自定义配置后去重。
+ * Gets built-in chain-specific spenders by chain ID, merges with shared and custom configs, then deduplicates.
+ *
+ * @param chainId - 目标区块链链 ID
+ * @param chainId - Target blockchain chain ID
+ * @returns 去重后的完整已知 Spender 列表
+ * @returns Deduplicated complete known spender list
+ */
 function getKnownSpenders(chainId: number) {
   const defaultSpenders: KnownSpender[] = [
     ...sharedKnownSpenders,
@@ -159,6 +224,20 @@ function getKnownSpenders(chainId: number) {
   return Array.from(deduped.values());
 }
 
+/**
+ * 风险等级判定 — 根据授权额度数值计算风险等级
+ * Risk level evaluator — calculate risk level from allowance value
+ *
+ * 风险评估规则：超过 uint256 最大值视为无限授权，格式化后数值 ≥100,000 视为高风险。
+ * Risk rules: exceeding uint256 max = unlimited, formatted value ≥100,000 = high risk.
+ *
+ * @param allowance - 原始授权额度（bigint 类型）
+ * @param allowance - Raw allowance value (bigint type)
+ * @param formattedAllowance - 按 decimals 格式化后的数值
+ * @param formattedAllowance - Formatted numeric value based on decimals
+ * @returns 风险等级：unlimited / high / normal
+ * @returns Risk level: unlimited / high / normal
+ */
 function getRiskLevel(allowance: bigint, formattedAllowance: number) {
   if (allowance >= unlimitedThreshold) {
     return "unlimited" as const;
@@ -171,6 +250,18 @@ function getRiskLevel(allowance: bigint, formattedAllowance: number) {
   return "normal" as const;
 }
 
+/**
+ * 风险原因描述 — 根据风险等级生成对应的人类可读说明
+ * Risk reason generator — generate human-readable description based on risk level
+ *
+ * 为前端展示提供每种风险等级对应的说明文本，帮助用户理解潜在安全影响。
+ * Provides descriptive text for each risk level to help users understand potential security impact.
+ *
+ * @param riskLevel - 风险等级枚举值
+ * @param riskLevel - Risk level enum value
+ * @returns 风险原因的英文描述文本
+ * @returns English description text for risk reason
+ */
 function getRiskReason(riskLevel: ApprovalRow["riskLevel"]) {
   if (riskLevel === "unlimited") {
     return "Unlimited allowance can drain this token if the spender is compromised.";
@@ -183,6 +274,18 @@ function getRiskReason(riskLevel: ApprovalRow["riskLevel"]) {
   return "Allowance is bounded and below the current high-risk threshold.";
 }
 
+/**
+ * 授权检查错误规范化 — 将异常转换为统一的 API 错误响应格式
+ * Approval check error normalizer — convert exceptions into unified API error response format
+ *
+ * 根据错误消息内容识别常见错误类型（Alchemy 未配置、链不支持、通用失败）并映射状态码。
+ * Identifies common error types (Alchemy not configured, unsupported chain, general failure) from error messages and maps status codes.
+ *
+ * @param error - 捕获的异常对象
+ * @param error - Caught exception object
+ * @returns 包含状态码、错误代码、消息和提示的标准化错误对象
+ * @returns Standardized error object with status, code, message, and hint
+ */
 function normalizeApprovalError(error: unknown) {
   const message = getErrorMessage(error);
 
@@ -212,6 +315,36 @@ function normalizeApprovalError(error: unknown) {
   };
 }
 
+/**
+ * GET 请求处理 — 查询指定钱包的 Token 授权风险概况
+ * GET request handler — query token approval risk overview for a wallet address
+ *
+ * 通过 Alchemy Token API 获取非零余额 Token 列表，使用 multicall 批量查询对已知 Spender 的授权额度，
+ * 并按风险等级从高到低排序返回结果。
+ * Gets non-zero balance token list via Alchemy Token API, uses multicall to batch query allowances
+ * against known spenders, and returns results sorted by risk level descending.
+ *
+ * 查询参数：
+ * Query parameters:
+ *  - chainId: 目标链 ID（必填，必须是 Alchemy 支持的链）
+ *  - chainId: Target chain ID (required, must be Alchemy-supported chain)
+ *
+ * 返回内容：
+ * Response content:
+ *  - 扫描的 Token 数量和检查的 Spender 列表
+ *  - Scanned token count and checked spender list
+ *  - 每条授权记录的详细信息（token、spender、allowance、风险等级）
+ *  - Detailed per-approval info (token, spender, allowance, risk level)
+ *  - 风险汇总统计（total / unlimited / high / normal）
+ *  - Risk summary statistics (total / unlimited / high / normal)
+ *
+ * @param request - 包含 chainId 查询参数的 HTTP 请求
+ * @param request - HTTP request containing chainId query parameter
+ * @param context - 包含钱包地址参数的路由上下文
+ * @param context - Route context with wallet address parameter
+ * @returns 授权风险检查结果 JSON 或标准化错误响应
+ * @returns Approval risk check result JSON or standardized error response
+ */
 export async function GET(request: Request, { params }: RouteContext) {
   const requestId = createRequestId();
   const { address: addressInput } = await params;
@@ -254,11 +387,6 @@ export async function GET(request: Request, { params }: RouteContext) {
       })),
     );
 
-    // Use a single multicall instead of N parallel readContract calls. This
-    // avoids provider rate limits (HTTP 429 from hundreds of concurrent reads)
-    // and, with allowFailure, tolerates non-standard "tokens" (spam/proxy
-    // contracts surfaced by the balances API) whose allowance() reverts —
-    // otherwise one bad token would fail the entire chain scan.
     const allowanceResults = await publicClient.multicall({
       contracts: allowanceCalls.map((call) => call.contract),
       allowFailure: true,

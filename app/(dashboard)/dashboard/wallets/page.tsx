@@ -1,3 +1,26 @@
+/**
+ * wallets page — 钱包观察名单管理页面
+ * wallets page — wallet watchlist management page
+ *
+ * 整个仪表盘的基础配置页面，用于管理用户想要监控的钱包地址列表（Watchlist）。
+ * Foundational config page of the entire dashboard, used to manage the list of wallet addresses the user wants to monitor (Watchlist).
+ * 主要功能：
+ * Main features:
+ *  1. 添加钱包：输入 EVM 地址 + 可选标签，自动校验地址格式和去重
+ *     Add wallet: input EVM address + optional label, auto-validate address format and deduplicate
+ *  2. 删除钱包：从观察名单中移除指定地址
+ *     Remove wallet: remove specified address from watchlist
+ *  3. 云端同步：通过 useWalletStore 从服务端加载和持久化钱包列表
+ *     Cloud sync: load and persist wallet list from server via useWalletStore
+ *  4. 快捷操作：一键复制地址、跳转区块链浏览器查看详情
+ *     Quick actions: one-click copy address, jump to block explorer for details
+ *  5. 实时余额：通过 WalletBalance 组件显示当前链上 ETH/原生代币余额
+ *     Real-time balance: display current chain ETH/native token balance via WalletBalance component
+ *
+ * 未添加任何钱包时提供 Vitalik Buterin 等示例钱包快速体验。
+ * When no wallets are added, provides demo wallets like Vitalik Buterin for quick experience.
+ */
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -11,6 +34,13 @@ import { WalletBalance } from "@/components/wallet/wallet-balance";
 import { useChainId } from "wagmi";
 import { getSupportedChainById } from "@/lib/chains";
 
+/**
+ * 演示钱包列表 — 用于快速体验功能
+ * Demo wallet list — for quick feature exploration
+ *
+ * 观察名单为空时显示的示例钱包按钮，点击可一键添加。
+ * Demo wallet buttons shown when watchlist is empty, one-click add on click.
+ */
 const demoWallets = [
   {
     label: "Vitalik Buterin",
@@ -18,6 +48,21 @@ const demoWallets = [
   },
 ] as const;
 
+/**
+ * WalletsPage — 钱包观察名单页面主组件
+ * WalletsPage — wallet watchlist page main component
+ *
+ * 管理钱包观察名单的完整 CRUD 交互：
+ * Manages complete CRUD interactions for wallet watchlist:
+ *  - 首次加载时从云端拉取已保存的钱包列表
+ *    Pull saved wallet list from cloud on first load
+ *  - 表单校验：地址非空、EVM 格式校验、去重检查
+ *    Form validation: address non-empty, EVM format check, dedup check
+ *  - 操作列：复制地址、浏览器打开、删除钱包
+ *    Action column: copy address, open in explorer, delete wallet
+ *  - 余额列：通过 Wagmi 实时读取当前链余额
+ *    Balance column: read current chain balance in real-time via Wagmi
+ */
 export default function WalletsPage() {
   const {
     wallets,
@@ -42,6 +87,18 @@ export default function WalletsPage() {
     void loadWallets();
   }, [hasLoaded, isClient, loadWallets]);
 
+  /**
+   * 添加钱包表单提交处理器
+   * Add wallet form submission handler
+   *
+   * 依次执行：清空旧错误 → 地址非空校验 → EVM 地址格式校验 →
+   * Sequentially executes: clear old errors → address non-empty check → EVM address format check →
+   * 观察名单去重校验 → 调用 store.addWallet 持久化 → 清空表单输入
+   * watchlist dedup check → call store.addWallet to persist → clear form inputs
+   *
+   * @param e - 表单提交事件（用于阻止默认浏览器行为）
+   * @param e - form submit event (used to prevent default browser behavior)
+   */
   const handleAddWallet = async (e: React.SubmitEvent) => {
     e.preventDefault();
     setError("");
@@ -73,6 +130,18 @@ export default function WalletsPage() {
     setNewLabel("");
   };
 
+  /**
+   * 复制文本到剪贴板工具函数
+   * Utility function for copying text to clipboard
+   *
+   * 使用浏览器 Clipboard API 写入文本，失败时仅打印日志（不打断用户流程）。
+   * Writes text using the browser Clipboard API. On failure, only logs error without interrupting user flow.
+   * 后续可扩展为显示 Toast 提示复制结果。
+   * Can be extended later to show Toast notification of copy result.
+   *
+   * @param text - 要复制的文本内容
+   * @param text - text content to copy
+   */
   const copyToClipboard = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);

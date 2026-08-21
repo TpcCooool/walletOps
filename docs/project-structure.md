@@ -43,6 +43,7 @@ config/
 lib/
   alchemy-token-api.ts             # Alchemy network mapping + token/allowance helpers
   chains.ts                        # Supported chains, explorer URLs, native symbols
+  token-risk.ts                    # Spam / phishing token risk heuristics
   format.ts                        # Display formatting helpers
   api/                             # response, cors, client, server helpers
   auth/                            # allowed-emails, local-admin, local-watchlist
@@ -64,7 +65,7 @@ hooks/
 
 ## Real APIs
 
-- `GET /api/wallets/[address]/tokens?chainId=` — Alchemy ERC20 balances + metadata.
+- `GET /api/wallets/[address]/tokens?chainId=` — Alchemy ERC20 balances + metadata + spam/phishing risk scoring.
 - `GET /api/wallets/[address]/approvals?chainId=` — current `allowance()` values for
   held tokens against the configured known-spender list, risk-scored, via a single
   `multicall` so non-standard tokens and rate limits don't fail the whole scan.

@@ -1,3 +1,25 @@
+/**
+ * WalletOverview — 钱包概览仪表盘组件
+ * WalletOverview — wallet overview dashboard component
+ *
+ * 仪表盘首页（/dashboard）的核心内容组件，汇总展示钱包监控的关键数据、网络状态、审批风险入口和快捷操作。
+ * Core content component for the dashboard homepage (/dashboard),
+ * summarizing key wallet monitoring data, network status,
+ * approval risk entry, and quick actions.
+ *
+ * 主要用途：
+ * Primarily used for:
+ *  1. 展示网络状态概览：跟踪钱包数、当前连接链、最新区块号、Gas 价格
+ *     Displaying network status overview: tracked wallet count,
+ *     currently connected chain, latest block number, gas price
+ *  2. 审批风险监控（核心功能）的醒目入口卡片
+ *     Prominent entry card for Approval Risk Monitor (core feature)
+ *  3. 快捷导航入口：管理关注钱包列表、查看代币组合
+ *     Quick navigation entries: manage watchlist, view token portfolio
+ *  4. 内嵌 QuickTransfer 组件提供快速转账功能
+ *     Embeds QuickTransfer component for quick transfer functionality
+ */
+
 "use client";
 
 import { useWalletStore } from "@/lib/store/use-wallet-store";
@@ -8,6 +30,49 @@ import { Wallet, Activity, Database, Zap, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { QuickTransfer } from "@/components/wallet/quick-transfer";
 
+/**
+ * WalletOverview 渲染函数 — 钱包概览组件渲染
+ * WalletOverview render function — wallet overview component rendering
+ *
+ * 仪表盘首页主组件，内容布局从上到下分为四个区域：
+ * Dashboard homepage main component, content layout divided into four areas from top to bottom:
+ *
+ *  区域 1：网络状态卡片组（4 列 Grid，响应式：手机 1 列 / 平板 2 列 / 桌面 4 列）
+ *  Area 1: Network status card group (4-column Grid, responsive:
+ *          1 col mobile / 2 col tablet / 4 col desktop)
+ *   - 跟踪钱包数：从 Zustand store 读取 wallets.length
+ *     Tracked Wallets: reads wallets.length from Zustand store
+ *   - 当前网络：从 wagmi useAccount 获取 chain，带绿/灰状态指示灯
+ *     Current Network: gets chain from wagmi useAccount,
+ *     with green/gray status indicator dot
+ *   - 最新区块：useBlockNumber hook 实时获取
+ *     Latest Block: fetched in real-time via useBlockNumber hook
+ *   - Gas 价格：useGasPrice hook 获取，formatGwei 转换，保留 1 位小数
+ *     Gas Price: fetched via useGasPrice hook, converted with formatGwei,
+ *     1 decimal place
+ *
+ *  区域 2：审批风险监控 Hero 卡片（红色渐变突出视觉重点）
+ *  Area 2: Approval Risk Monitor Hero card (red gradient highlights visual focus)
+ *   - 跳转目标：/dashboard/approvals 审批管理页
+ *     Navigation target: /dashboard/approvals approval management page
+ *   - 功能说明：扫描 ERC20 无限授权、标记高风险 spender、一键撤销（approve(spender, 0)）
+ *     Feature description: scans ERC20 unlimited approvals,
+ *     flags high-risk spenders, one-click revoke (approve(spender, 0))
+ *
+ *  区域 3：快捷操作卡片组（2 列 Grid）
+ *  Area 3: Quick action card group (2-column Grid)
+ *   - 管理关注列表（/dashboard/wallets）
+ *     Manage Watchlist (/dashboard/wallets)
+ *   - 代币组合（/dashboard/tokens）
+ *     Token Portfolio (/dashboard/tokens)
+ *
+ *  区域 4：QuickTransfer 快速转账组件
+ *  Area 4: QuickTransfer component
+ *
+ *  SSR 处理：组件挂载前（!isClient）返回 null，避免 wagmi hooks 在服务端执行
+ *  SSR handling: returns null before component mounts (!isClient),
+ *  prevents wagmi hooks from executing on server side
+ */
 export function WalletOverview() {
   const isClient = useIsClient();
   const { wallets } = useWalletStore();

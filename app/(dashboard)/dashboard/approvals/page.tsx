@@ -1,3 +1,26 @@
+/**
+ * approvals page — ERC20 授权风险监控页面
+ * approvals page — ERC20 approval risk monitoring page
+ *
+ * 核心安全功能页面，用于扫描监控钱包中 ERC20 代币的授权（Allowance）情况，
+ * 识别无限授权等高风险授权，并支持一键链上撤销授权。
+ * Core security feature page for scanning ERC20 token approvals (Allowances) in watched wallets,
+ * identifying high-risk approvals like unlimited allowances, and supporting one-click on-chain revocation.
+ * 主要功能：
+ * Main features:
+ *  1. 多链授权扫描：支持切换不同主网链扫描授权数据
+ *     Multi-chain approval scan: support switching different mainnet chains for approval data
+ *  2. 风险分级：将授权分为 unlimited/high/normal 三级并按颜色区分
+ *     Risk grading: classify approvals into unlimited/high/normal levels with color coding
+ *  3. 批量汇总：聚合所有监控钱包的授权统计数据
+ *     Batch summary: aggregate approval statistics for all watched wallets
+ *  4. 链上撤销：通过 wagmi writeContract 调用 ERC20 approve(0) 撤销授权
+ *     On-chain revocation: call ERC20 approve(0) via wagmi writeContract to revoke approvals
+ *
+ * MVP 版本扫描范围：当前持币 + 已知风险 Spender 列表，非全量历史事件索引。
+ * MVP scan scope: current token holdings + known risk Spender list, not full historical event indexing.
+ */
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -12,6 +35,13 @@ import { erc20Abi } from "viem";
 import { useChainId, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { getSupportedChainById, mainnetChains } from "@/lib/chains";
 
+/**
+ * 单条授权记录数据结构 — ApprovalRow
+ * Single approval record data structure — ApprovalRow
+ *
+ * 描述某个钱包对某个 Token 合约向特定 Spender 授予的授权额度和风险评估。
+ * Describes the approval amount and risk assessment granted by a wallet to a specific Spender for a Token contract.
+ */
 type ApprovalRow = {
   tokenAddress: string;
   tokenSymbol: string;
@@ -25,6 +55,13 @@ type ApprovalRow = {
   explorerUrl: string;
 };
 
+/**
+ * 单个钱包授权扫描结果数据结构 — WalletApprovals
+ * Single wallet approval scan result data structure — WalletApprovals
+ *
+ * 包含特定钱包在特定链上的完整授权扫描结果、扫描元信息和汇总数据。
+ * Contains complete approval scan results, scan metadata and summary data for a specific wallet on a specific chain.
+ */
 type WalletApprovals = {
   requestId?: string;
   address: string;
@@ -46,12 +83,41 @@ type WalletApprovals = {
   };
 };
 
+/**
+ * 风险等级对应的 Tailwind 样式映射
+ * Tailwind style mapping corresponding to risk levels
+ *
+ * unlimited: 红色警示（无限授权）
+ * unlimited: red warning (unlimited approval)
+ * high: 橙色警示（高额授权）
+ * high: orange warning (high amount approval)
+ * normal: 绿色（正常额度）
+ * normal: green (normal amount)
+ */
 const riskColors: Record<ApprovalRow["riskLevel"], string> = {
   unlimited: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
   high: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300",
   normal: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",
 };
 
+/**
+ * ApprovalsPage — 授权风险监控页面主组件
+ * ApprovalsPage — approval risk monitoring page main component
+ *
+ * 管理整个授权监控页面的状态和交互，包括：
+ * Manages the state and interactions of the entire approval monitoring page, including:
+ *  - 目标链选择（默认跟随钱包连接链，可手动切换）
+ *    Target chain selection (defaults to wallet-connected chain, manually switchable)
+ *  - 调用后端 API 批量扫描所有监控钱包的授权数据
+ *    Call backend API to batch-scan approval data for all watched wallets
+ *  - 聚合统计所有钱包的授权风险分布
+ *    Aggregate statistics of approval risk distribution across all wallets
+ *  - 处理链上撤销授权交易（approve to zero）
+ *    Handle on-chain revocation transactions (approve to zero)
+ *
+ * 支持取消请求（AbortController）避免链切换时的竞态条件。
+ * Supports request cancellation (AbortController) to avoid race conditions during chain switches.
+ */
 export default function ApprovalsPage() {
   const isClient = useIsClient();
   const connectedChainId = useChainId();
@@ -140,6 +206,15 @@ export default function ApprovalsPage() {
     };
   }, [chainId, isClient, wallets]);
 
+  /**
+   * 授权风险汇总数据 — 聚合所有钱包的统计结果
+   * Approval risk summary data — aggregates statistics from all wallets
+   *
+   * 计算 total / unlimited / high / normal 四类授权的总数，
+   * 用于展示页面顶部的风险统计卡片。
+   * Calculates total counts for four categories: total/unlimited/high/normal approvals,
+   * used to display the risk summary cards at the top of the page.
+   */
   const summary = useMemo(() => {
     return data.reduce(
       (acc, wallet) => {
@@ -153,6 +228,22 @@ export default function ApprovalsPage() {
     );
   }, [data]);
 
+  /**
+   * 撤销授权处理器 — 发起 approve(spender, 0) 链上交易
+   * Revocation handler — initiates approve(spender, 0) on-chain transaction
+   *
+   * 调用 wagmi useWriteContract 的 writeContractAsync，
+   * 将指定 Token 对指定 Spender 的授权额度设置为 0。
+   * Calls wagmi useWriteContract's writeContractAsync,
+   * setting the approval amount of the specified Token to the specified Spender to 0.
+   * 交易提交后会自动等待交易确认（useWaitForTransactionReceipt）。
+   * After submission, automatically waits for transaction confirmation (useWaitForTransactionReceipt).
+   *
+   * @param tokenAddress - 要撤销授权的 ERC20 Token 合约地址
+   * @param tokenAddress - ERC20 Token contract address to revoke approval from
+   * @param spender - 要撤销授权的 Spender 地址
+   * @param spender - Spender address to revoke approval from
+   */
   async function handleRevoke(tokenAddress: string, spender: string) {
     try {
       setError("");

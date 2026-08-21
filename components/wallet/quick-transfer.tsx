@@ -1,3 +1,23 @@
+/**
+ * QuickTransfer — 快速转账组件
+ * QuickTransfer — quick transfer component
+ *
+ * 提供原生代币（ETH/BNB/MATIC 等）的快速转账表单，集成 wagmi 进行链上交易发送与状态跟踪。
+ * Provides a quick transfer form for native tokens (ETH/BNB/MATIC etc.),
+ * integrating wagmi for on-chain transaction sending and status tracking.
+ *
+ * 主要用途：
+ * Primarily used for:
+ *  1. 仪表盘概览页面提供快速转账功能，无需切换到钱包应用
+ *     Dashboard overview page providing quick transfer functionality,
+ *     no need to switch to wallet app
+ *  2. 完整的交易生命周期管理：钱包签名 → 链上确认 → 成功/失败反馈
+ *     Complete transaction lifecycle management: wallet signature →
+ *     on-chain confirmation → success/failure feedback
+ *  3. 输入校验（地址格式、必填项）与错误提示
+ *     Input validation (address format, required fields) and error prompts
+ */
+
 "use client";
 
 import { useState } from "react";
@@ -14,6 +34,48 @@ import {
   getSupportedChainById,
 } from "@/lib/chains";
 
+/**
+ * QuickTransfer 渲染函数 — 快速转账组件渲染
+ * QuickTransfer render function — quick transfer component rendering
+ *
+ * 完整的原生代币转账功能组件，包含以下功能模块：
+ * Complete native token transfer feature component, includes the following modules:
+ *
+ *  表单输入区：
+ *  Form input area:
+ *   - 接收地址输入：校验 EIP-55 地址格式（viem isAddress），自动 trim 空格
+ *     Recipient address input: validates EIP-55 address format
+ *     (viem isAddress), auto trims whitespace
+ *   - 转账金额输入：number 类型，使用 parseEther 转换为 wei 单位
+ *     Transfer amount input: number type, converted to wei unit using parseEther
+ *
+ *  交易状态流转（wagmi hooks）：
+ *  Transaction state flow (wagmi hooks):
+ *   - useSendTransaction: 发起交易，返回 tx hash、签名中状态(isPending)、错误信息
+ *     useSendTransaction: initiates transaction, returns tx hash,
+ *     signing state (isPending), error info
+ *   - useWaitForTransactionReceipt: 等待链上确认，返回确认中状态(isConfirming)、成功状态(isSuccess)
+ *     useWaitForTransactionReceipt: waits for on-chain confirmation,
+ *     returns confirming state (isConfirming), success state (isSuccess)
+ *
+ *  按钮状态文案：
+ *  Button status text:
+ *   - 钱包签名中 → "Confirming in Wallet..."
+ *     Wallet signing → "Confirming in Wallet..."
+ *   - 链上确认中 → "Waiting for network..."
+ *     On-chain confirming → "Waiting for network..."
+ *   - 可发送 → "Send Transaction"
+ *     Ready to send → "Send Transaction"
+ *
+ *  结果反馈区：
+ *  Result feedback area:
+ *   - 错误提示：红色警告框，显示错误信息（取第一行，避免过长）
+ *     Error prompt: red alert box, displays error message
+ *     (takes first line, avoids being too long)
+ *   - 成功提示：绿色成功框，显示交易哈希（带区块浏览器链接，如果可用）
+ *     Success prompt: green success box, displays transaction hash
+ *     (with block explorer link if available)
+ */
 export function QuickTransfer() {
   const chainId = useChainId();
   const [to, setTo] = useState("");

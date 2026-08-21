@@ -69,10 +69,11 @@ describe("GET /api/wallets/[address]/tokens", () => {
     const payload = await response.json();
 
     expect(response.status).toBe(200);
-    expect(payload.source).toBe("alchemy_getTokenBalances+alchemy_getTokenMetadata");
+    expect(payload.source).toBe("alchemy_getTokenBalances+alchemy_getTokenMetadata+token_risk");
     expect(payload.tokens).toHaveLength(1);
     expect(payload.tokens[0].symbol).toBe("USDT");
     expect(payload.tokens[0].formattedBalance).toBe("2");
+    expect(payload.tokens[0].riskLevel).toBe("safe");
   });
 
   it("returns provider errors when Alchemy fails", async () => {
