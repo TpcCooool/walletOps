@@ -23,7 +23,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { PageHeader } from "@/components/ui/page-header";
 import { useWalletStore } from "@/lib/store/use-wallet-store";
@@ -32,8 +32,19 @@ import { useIsClient } from "@/hooks/use-is-client";
 import { shortAddress, formatTokenAmount } from "@/lib/format";
 import { ExternalLink, ShieldAlert } from "lucide-react";
 import { erc20Abi } from "viem";
-import { useChainId, useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import {
+  useAccount,
+  useChainId,
+  useWaitForTransactionReceipt,
+  useWriteContract,
+} from "wagmi";
 import { getSupportedChainById, mainnetChains } from "@/lib/chains";
+import {
+  canRevokeScannedApproval,
+  createApprovalRevokeRequest,
+  selectApprovalScanWallets,
+  type ApprovalScanMode,
+} from "@/lib/approval-ui";
 
 /**
  * 单条授权记录数据结构 — ApprovalRow
@@ -62,12 +73,11 @@ type ApprovalRow = {
  * 包含特定钱包在特定链上的完整授权扫描结果、扫描元信息和汇总数据。
  * Contains complete approval scan results, scan metadata and summary data for a specific wallet on a specific chain.
  */
-type WalletApprovals = {
+type WalletApprovalsBase = {
   requestId?: string;
   address: string;
   chainId: number;
   network: string;
-  source: "alchemy_token_balances+known_spenders+allowance";
   coverageNotice: string;
   scannedTokens: number;
   checkedSpenders: Array<{
@@ -82,6 +92,54 @@ type WalletApprovals = {
     normal: number;
   };
 };
+
+type KnownWalletApprovals = WalletApprovalsBase & {
+  scanMode: "known";
+  source: "alchemy_token_balances+known_spenders+allowance";
+};
+
+type HistoryTokenCoverage = {
+  tokenAddress: string;
+  status: "complete" | "partial";
+  candidateTruncated: boolean;
+  spendersTruncated: boolean;
+  discoveredCandidateCount: number;
+  queriedDiscoveredCandidateCount: number;
+  requestedRange: { fromBlock: string; toBlock: string };
+  completedThroughBlock: string | null;
+  discoveredSpenderCount: number;
+  error: {
+    code: string;
+    message: string;
+    failedFromBlock: string;
+    failedToBlock: string;
+    attempts: number;
+  } | null;
+};
+
+type HistoryCoverage = {
+  status: "complete" | "partial";
+  requestedRange: { fromBlock: string; toBlock: string };
+  safeHead: string;
+  completedThroughBlock: string | null;
+  scannedTokenCount: number;
+  cappedTokenCount: number;
+  discoveredTokenSpenderPairCount: number;
+  discoveredCandidateCount: number;
+  queriedDiscoveredCandidateCount: number;
+  spendersTruncated: boolean;
+  completedTokenCount: number;
+  partialTokenCount: number;
+  tokens: HistoryTokenCoverage[];
+};
+
+type HistoryWalletApprovals = WalletApprovalsBase & {
+  scanMode: "history";
+  source: "alchemy_token_balances+approval_logs+known_spenders+allowance";
+  historyCoverage: HistoryCoverage;
+};
+
+type WalletApprovals = KnownWalletApprovals | HistoryWalletApprovals;
 
 /**
  * 风险等级对应的 Tailwind 样式映射
@@ -121,6 +179,7 @@ const riskColors: Record<ApprovalRow["riskLevel"], string> = {
 export default function ApprovalsPage() {
   const isClient = useIsClient();
   const connectedChainId = useChainId();
+  const { address: connectedAddress } = useAccount();
   // Scan target chain. Defaults to the connected wallet's chain, but the user
   // can override it with the chain selector to inspect any supported chain
   // without connecting (or switching) a wallet.
@@ -146,9 +205,16 @@ export default function ApprovalsPage() {
     [walletKeys],
   );
   const [data, setData] = useState<WalletApprovals[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [loadingScan, setLoadingScan] = useState<{
+    mode: ApprovalScanMode;
+    walletAddress: string | null;
+  } | null>(null);
   const [error, setError] = useState("");
+  const activeScanControllerRef = useRef<AbortController | null>(null);
+  const scanGenerationRef = useRef(0);
   const [revokeTarget, setRevokeTarget] = useState<{
+    scannedOwner: string;
+    scannedChainId: number;
     tokenAddress: string;
     spender: string;
   } | null>(null);
@@ -158,53 +224,109 @@ export default function ApprovalsPage() {
     hash: revokeHash,
   });
 
-  useEffect(() => {
-    if (!isClient) return;
+  const runApprovalsScan = useCallback(
+    async (mode: ApprovalScanMode, historyTargetAddress?: string) => {
+      if (!isClient || wallets.length === 0) return;
 
-    if (wallets.length === 0) return;
+      const scanWallets = selectApprovalScanWallets(
+        wallets,
+        mode,
+        historyTargetAddress,
+      );
+      if (scanWallets.length === 0) return;
 
-    let isCancelled = false;
-    const abortController = new AbortController();
-
-    const fetchApprovals = async () => {
-      setIsLoading(true);
+      activeScanControllerRef.current?.abort();
+      const abortController = new AbortController();
+      const scanGeneration = scanGenerationRef.current + 1;
+      activeScanControllerRef.current = abortController;
+      scanGenerationRef.current = scanGeneration;
+      setLoadingScan({
+        mode,
+        walletAddress: historyTargetAddress ?? null,
+      });
       setError("");
-      // Clear previous chain's results so a failed switch never shows stale
-      // summary numbers next to an error.
-      setData([]);
+
+      if (mode === "known") {
+        // A chain/watchlist change must not leave results from the old target
+        // visible while the new automatic fast scan is running.
+        setData([]);
+      }
+
       try {
         const responses = await Promise.all(
-          wallets.map((wallet) =>
+          scanWallets.map((wallet) =>
             internalApi
-              .get(`/wallets/${wallet.address}/approvals?chainId=${chainId}`, {
-                signal: abortController.signal,
-              })
+              .get(
+                `/wallets/${wallet.address}/approvals?chainId=${chainId}&mode=${mode}`,
+                { signal: abortController.signal },
+              )
               .then((payload) => payload as unknown as WalletApprovals),
           ),
         );
-        if (isCancelled) return;
-        setData(responses);
+
+        if (
+          abortController.signal.aborted ||
+          scanGenerationRef.current !== scanGeneration
+        ) {
+          return;
+        }
+        if (mode === "known") {
+          setData(responses);
+        } else {
+          const responseByAddress = new Map(
+            responses.map((response) => [response.address.toLowerCase(), response]),
+          );
+          setData((current) =>
+            current.map(
+              (wallet) =>
+                responseByAddress.get(wallet.address.toLowerCase()) ?? wallet,
+            ),
+          );
+        }
       } catch (err) {
-        if (abortController.signal.aborted) return;
+        if (
+          abortController.signal.aborted ||
+          scanGenerationRef.current !== scanGeneration
+        ) {
+          return;
+        }
         const message =
           err && typeof err === "object" && "message" in err
             ? String((err as { message: string }).message)
             : "Failed to scan approvals.";
         setError(message);
       } finally {
-        if (!isCancelled) {
-          setIsLoading(false);
+        if (scanGenerationRef.current === scanGeneration) {
+          activeScanControllerRef.current = null;
+          setLoadingScan(null);
         }
       }
-    };
+    },
+    [chainId, isClient, wallets],
+  );
 
-    fetchApprovals();
+  useEffect(() => {
+    if (!isClient) return;
+
+    if (wallets.length === 0) {
+      activeScanControllerRef.current?.abort();
+      activeScanControllerRef.current = null;
+      scanGenerationRef.current += 1;
+      return;
+    }
+
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        return runApprovalsScan("known");
+      }
+    });
 
     return () => {
-      isCancelled = true;
-      abortController.abort();
+      cancelled = true;
+      activeScanControllerRef.current?.abort();
     };
-  }, [chainId, isClient, wallets]);
+  }, [isClient, runApprovalsScan, wallets.length]);
 
   /**
    * 授权风险汇总数据 — 聚合所有钱包的统计结果
@@ -244,16 +366,39 @@ export default function ApprovalsPage() {
    * @param spender - 要撤销授权的 Spender 地址
    * @param spender - Spender address to revoke approval from
    */
-  async function handleRevoke(tokenAddress: string, spender: string) {
+  async function handleRevoke(
+    scannedOwner: string,
+    scannedChainId: number,
+    tokenAddress: string,
+    spender: string,
+  ) {
+    const revokeRequest = createApprovalRevokeRequest({
+      scannedOwner,
+      connectedOwner: connectedAddress,
+      scannedChainId,
+      connectedChainId,
+      tokenAddress,
+      spender,
+    });
+    const scannedChainName =
+      getSupportedChainById(scannedChainId)?.name ?? `Chain ${scannedChainId}`;
+
+    if (!revokeRequest) {
+      setError(
+        `Connect ${shortAddress(scannedOwner)} on ${scannedChainName} before revoking this approval.`,
+      );
+      return;
+    }
+
     try {
       setError("");
-      setRevokeTarget({ tokenAddress, spender });
+      setRevokeTarget({ scannedOwner, scannedChainId, tokenAddress, spender });
       await writeContractAsync({
-        chainId,
-        address: tokenAddress as `0x${string}`,
+        chainId: revokeRequest.chainId,
+        address: revokeRequest.address as `0x${string}`,
         abi: erc20Abi,
         functionName: "approve",
-        args: [spender as `0x${string}`, BigInt(0)],
+        args: [revokeRequest.spender as `0x${string}`, BigInt(0)],
       });
     } catch (revokeError) {
       const message =
@@ -272,7 +417,7 @@ export default function ApprovalsPage() {
       <PageHeader
         eyebrow="Risk Monitor"
         title="Token Approvals"
-        description={`Check current ERC20 allowances for watched wallets on ${chainName}. This MVP focuses on known spender risk, not full historical approval indexing.`}
+        description={`Check current ERC20 allowances for watched wallets on ${chainName}. Fast known-spender checks run automatically; bounded historical discovery is opt-in.`}
       />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -337,22 +482,32 @@ export default function ApprovalsPage() {
           </div>
 
           <div className="rounded-xl border border-amber-300/60 bg-amber-50/70 p-5 text-sm text-amber-900 shadow-sm dark:border-amber-400/30 dark:bg-amber-950/20 dark:text-amber-100">
-            <h2 className="font-semibold">MVP scan scope</h2>
-            <p className="mt-2">
-              This page checks current `allowance(owner, spender)` values for
-              tokens the wallet currently holds against a configured known
-              spender list. It does not claim to be a full historical Approval
-              event index.
-            </p>
-            <p className="mt-2">
-              Network: {chainName}. Add more spenders with
-              `APPROVAL_KNOWN_SPENDERS=0x...:Label,0x...:Label`.
-            </p>
+            <div>
+              <div className="max-w-3xl">
+                <h2 className="font-semibold">Bounded scan scope</h2>
+                <p className="mt-2">
+                  Automatic scans check current allowances for current non-zero
+                  balance tokens against configured known spenders. Historical
+                  discovery additionally searches a bounded Approval-log range
+                  for those same tokens; it is not a wallet-wide index.
+                </p>
+                <p className="mt-2">
+                  Network: {chainName}. Changing the chain or watchlist cancels
+                  the client wait for the old request and starts a new fast
+                  known-spender scan. Run historical discovery from a specific
+                  wallet card so one click maps to one rate-limited request.
+                </p>
+              </div>
+            </div>
           </div>
 
-          {isLoading && data.length === 0 ? (
+          {loadingScan !== null && data.length === 0 ? (
             <div className="rounded-xl border border-black/10 bg-white p-8 text-center text-sm text-muted-foreground shadow-sm dark:border-white/10 dark:bg-[#0f151d]">
-              <span className="animate-pulse">Scanning approvals...</span>
+              <span className="animate-pulse">
+                {loadingScan.mode === "history"
+                  ? "Discovering bounded approval history..."
+                  : "Scanning known spenders..."}
+              </span>
             </div>
           ) : (
             <div className="space-y-6">
@@ -371,20 +526,86 @@ export default function ApprovalsPage() {
                       <p className="text-sm text-muted-foreground">Wallet</p>
                       <p className="font-medium">{shortAddress(wallet.address)}</p>
                     </div>
-                    <div className="flex gap-2 text-xs text-muted-foreground">
-                      <span>
-                        Source current token balances + known spenders
-                      </span>
-                      <span>Tokens {wallet.scannedTokens}</span>
-                      <span>Spenders {wallet.checkedSpenders.length}</span>
-                      <span>Unlimited {wallet.summary.unlimited}</span>
-                      <span>High {wallet.summary.high}</span>
-                      <span>Normal {wallet.summary.normal}</span>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                        <span>
+                          {wallet.scanMode === "history"
+                            ? "Source bounded logs + known spenders + current allowance"
+                            : "Source current token balances + known spenders"}
+                        </span>
+                        <span>Tokens {wallet.scannedTokens}</span>
+                        <span>Known spenders {wallet.checkedSpenders.length}</span>
+                        <span>Unlimited {wallet.summary.unlimited}</span>
+                        <span>High {wallet.summary.high}</span>
+                        <span>Normal {wallet.summary.normal}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runApprovalsScan("history", wallet.address)
+                        }
+                        disabled={loadingScan !== null}
+                        className="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-amber-300 dark:text-amber-950 dark:hover:bg-amber-200"
+                      >
+                        {loadingScan?.mode === "history" &&
+                        loadingScan.walletAddress?.toLowerCase() ===
+                          wallet.address.toLowerCase()
+                          ? "Discovering history..."
+                          : "Historical discovery"}
+                      </button>
                     </div>
                   </div>
                   <div className="border-b border-black/10 px-6 py-3 text-xs text-muted-foreground dark:border-white/10">
                     {wallet.coverageNotice}
                   </div>
+                  {wallet.scanMode === "history" && (
+                    <div
+                      className={[
+                        "border-b px-6 py-4 text-xs dark:border-white/10",
+                        wallet.historyCoverage.status === "partial"
+                          ? "border-amber-300/60 bg-amber-50/70 text-amber-900 dark:bg-amber-950/20 dark:text-amber-100"
+                          : "border-emerald-300/60 bg-emerald-50/70 text-emerald-900 dark:bg-emerald-950/20 dark:text-emerald-100",
+                      ].join(" ")}
+                    >
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <span className="font-semibold uppercase tracking-wide">
+                          History {wallet.historyCoverage.status}
+                        </span>
+                        <span>
+                          Requested blocks {wallet.historyCoverage.requestedRange.fromBlock}
+                          –{wallet.historyCoverage.requestedRange.toBlock}
+                        </span>
+                        <span>
+                          Completed through {wallet.historyCoverage.completedThroughBlock ?? "not available"}
+                        </span>
+                        <span>
+                          Tokens {wallet.historyCoverage.scannedTokenCount} scanned
+                          {wallet.historyCoverage.cappedTokenCount > 0
+                            ? ` / ${wallet.historyCoverage.cappedTokenCount} capped`
+                            : ""}
+                        </span>
+                        <span>
+                          New candidates {wallet.historyCoverage.discoveredCandidateCount}
+                        </span>
+                      </div>
+                      {wallet.historyCoverage.status === "partial" && (
+                        <p className="mt-2">
+                          Results still show confirmed current allowances, but
+                          history coverage is partial
+                          {wallet.historyCoverage.partialTokenCount > 0
+                            ? ` for ${wallet.historyCoverage.partialTokenCount} token(s)`
+                            : ""}
+                          {wallet.historyCoverage.spendersTruncated
+                            ? "; additional spender candidates were truncated"
+                            : ""}
+                          {wallet.historyCoverage.cappedTokenCount > 0
+                            ? "; some current tokens were outside the history token cap"
+                            : ""}
+                          .
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <div className="overflow-x-auto">
                     {wallet.approvals.length === 0 ? (
                       <div className="p-6 text-sm text-muted-foreground">
@@ -440,20 +661,51 @@ export default function ApprovalsPage() {
                                   type="button"
                                   onClick={() =>
                                     handleRevoke(
+                                      wallet.address,
+                                      wallet.chainId,
                                       approval.tokenAddress,
                                       approval.spender,
                                     )
                                   }
-                                  disabled={isRevoking || isWaitingRevoke}
+                                  disabled={
+                                    isRevoking ||
+                                    isWaitingRevoke ||
+                                    !canRevokeScannedApproval({
+                                      scannedOwner: wallet.address,
+                                      connectedOwner: connectedAddress,
+                                      scannedChainId: wallet.chainId,
+                                      connectedChainId,
+                                    })
+                                  }
+                                  title={
+                                    canRevokeScannedApproval({
+                                      scannedOwner: wallet.address,
+                                      connectedOwner: connectedAddress,
+                                      scannedChainId: wallet.chainId,
+                                      connectedChainId,
+                                    })
+                                      ? "Revoke this approval from the connected owner wallet."
+                                      : `Connect ${shortAddress(wallet.address)} on ${wallet.network} to revoke.`
+                                  }
                                   className="rounded-md border border-black/10 px-3 py-1.5 text-xs font-medium transition hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/10 dark:hover:bg-white/[0.06]"
                                 >
-                                  {revokeTarget?.tokenAddress ===
+                                  {revokeTarget?.scannedOwner.toLowerCase() ===
+                                    wallet.address.toLowerCase() &&
+                                  revokeTarget?.scannedChainId === wallet.chainId &&
+                                  revokeTarget?.tokenAddress ===
                                     approval.tokenAddress &&
                                   revokeTarget?.spender === approval.spender
                                     ? isRevoking || isWaitingRevoke
                                       ? "Revoking..."
                                       : "Submitted"
-                                    : "Revoke"}
+                                    : canRevokeScannedApproval({
+                                          scannedOwner: wallet.address,
+                                          connectedOwner: connectedAddress,
+                                          scannedChainId: wallet.chainId,
+                                          connectedChainId,
+                                        })
+                                      ? "Revoke"
+                                      : "Connect owner"}
                                 </button>
                               </td>
                               <td className="px-6 py-4 text-right">

@@ -41,4 +41,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# local tooling and scratch files
+/.claude/
+/.hermes/
+.write-test-*
+
 resume.md

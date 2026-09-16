@@ -1,22 +1,41 @@
 /**
- * approvals route — 钱包授权额度检查 API
- * approvals route — wallet allowance/approval checking API endpoint
+ * 授权风险查询接口 — GET /api/wallets/:address/approvals
+ * Approval Risk Endpoint — GET /api/wallets/:address/approvals
  *
- * 这个路由用于扫描指定钱包地址的 ERC20 Token 授权情况，评估潜在风险等级。
- * This route scans ERC20 token approvals for a given wallet address and assesses potential risk levels.
- * 主要用于：
- * Primarily used for:
- *  1. 检测钱包对已知 DeFi 协议（Uniswap、1inch、PancakeSwap 等）的授权额度
- *     Detecting wallet allowances to known DeFi protocols (Uniswap, 1inch, PancakeSwap, etc.)
- *  2. 评估授权风险（无限授权 / 高额授权 / 正常授权）
- *     Assessing approval risk (unlimited / high / normal allowances)
- *  3. 通过 multicall 批量查询避免 RPC 限流
- *     Using multicall batch queries to avoid RPC rate limits
- *  4. 支持多链环境下的授权检查
- *     Supporting approval checks across multi-chain environments
+ * 该路由是授权风险链路的服务端入口，提供两种扫描模式（?mode=known | history）：
+ * This route is the server-side entry point of the approval risk path and offers two scan modes
+ * (?mode=known | history):
  *
- * 采用 Alchemy Token API + 已知 Spender 名单 + ERC20 allowance 方法组合实现。
- * Implemented using Alchemy Token API + known spender list + ERC20 allowance method.
+ *  - known（默认）：用 Alchemy Token API 取当前非零余额 Token，与按链维护的 known spender
+ *    清单做笛卡尔组合，再通过 Multicall3 批量读取 allowance。
+ *    known (default): fetches current non-zero-balance tokens via the Alchemy Token API, forms the
+ *    cartesian product with the per-chain known spender list, then batch-reads allowance via Multicall3.
+ *  - history：用户显式触发的历史发现。先鉴权（401/403）再限流（429 + Retry-After；
+ *    配额不可用时 503），以"当前块高 − confirmations"为安全上界，按 lookbackBlocks 回看，
+ *    对前 maxTokens 个 Token 以 tokenConcurrency 并发执行自适应日志扫描。
+ *    history: user-triggered historical discovery. Authenticates first (401/403) then rate-limits
+ *    (429 + Retry-After; 503 when the quota backend is unavailable), anchors on
+ *    "current block − confirmations" as the safe head, looks back lookbackBlocks, and runs adaptive
+ *    log scans over the first maxTokens tokens at tokenConcurrency parallelism.
+ *
+ * 核心不变量：历史事件只用于"发现候选 spender"，不构成风险证据。两种模式最终都必须
+ * 用当前链上 allowance 来判定，失败项与零授权会被丢弃，不会出现在响应里。
+ * Core invariant: historical events only discover spender candidates — they are not evidence of
+ * risk. Both modes must ultimately decide via the current on-chain allowance; failed reads and
+ * zero allowances are dropped and never appear in the response.
+ *
+ * history 响应额外携带覆盖度元信息：请求区块范围、completedThroughBlock（取各 Token 已完成
+ * 高度的最小值，任一 Token 未完成即为 null）、候选截断标记，以及 complete / partial 状态，
+ * 使客户端能够区分"扫完了没发现"与"没扫完"。
+ * history responses additionally carry coverage metadata: the requested block range,
+ * completedThroughBlock (the minimum completed height across tokens, null if any token is
+ * incomplete), candidate truncation flags, and a complete / partial status, letting the client
+ * tell "scanned everything and found nothing" apart from "did not finish scanning".
+ *
+ * 底层异常统一经 normalizeApprovalError 映射为稳定的 status / code / message / hint 结构，
+ * 上游 provider 的原始报错不会直接泄露给客户端。
+ * Low-level exceptions are mapped by normalizeApprovalError onto a stable
+ * status / code / message / hint shape, so raw upstream provider errors never reach the client.
  */
 
 import { NextResponse } from "next/server";
@@ -28,15 +47,29 @@ import {
   getAlchemyTokenBalances,
 } from "@/lib/alchemy-token-api";
 import { apiError, createRequestId } from "@/lib/api/response";
+import {
+  getKnownSpenders,
+  getMaxApprovalTokens,
+  getRiskLevel,
+  getRiskReason,
+  normalizeApprovalError,
+  type RiskLevel,
+} from "@/lib/approval-helpers";
+import {
+  getApprovalHistoryConfig,
+  scanApprovalHistory,
+  type ApprovalHistoryScanResult,
+} from "@/lib/approval-history-scanner";
+import {
+  authorizeApprovalHistoryRequest,
+  checkApprovalHistoryRateLimit,
+} from "@/lib/approval-history-access";
 
-type RouteContext = {
+type ApprovalsRouteContext = {
   params: Promise<{ address: string }>;
 };
 
-type KnownSpender = {
-  address: Address;
-  label: string;
-};
+type ApprovalScanMode = "known" | "history";
 
 type ApprovalRow = {
   tokenAddress: Address;
@@ -46,273 +79,42 @@ type ApprovalRow = {
   spenderLabel: string;
   allowanceRaw: string;
   allowanceFormatted: string;
-  riskLevel: "unlimited" | "high" | "normal";
+  riskLevel: RiskLevel;
   riskReason: string;
   explorerUrl: string;
 };
 
-const maxApprovalTokens = Number(process.env.APPROVALS_MAX_TOKENS?.trim() || "25");
-const unlimitedThreshold = BigInt(
-  "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-);
-
-const sharedKnownSpenders = [
-  {
-    address: "0x000000000022D473030F116dDEE9F6B43aC78BA3",
-    label: "Uniswap Permit2",
-  },
-] as const;
-
-const mainnetKnownSpenders = [
-  {
-    address: "0xE592427A0AEce92De3Edee1F18E0157C05861564",
-    label: "Uniswap V3 SwapRouter",
-  },
-  {
-    address: "0xEf1c6E67703c7BD7107eed8303Fbe6EC2554BF6B",
-    label: "Uniswap Universal Router",
-  },
-  {
-    address: "0x1111111254EEB25477B68fb85Ed929f73A960582",
-    label: "1inch Aggregation Router v5",
-  },
-] as const;
-
-const uniswapV3SwapRouter02 = {
-  address: "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
-  label: "Uniswap V3 SwapRouter02",
-} as const;
-
-const oneInchAggregationRouterV5 = {
-  address: "0x1111111254EEB25477B68fb85Ed929f73A960582",
-  label: "1inch Aggregation Router v5",
-} as const;
-
-const arbitrumKnownSpenders = [
-  uniswapV3SwapRouter02,
-  oneInchAggregationRouterV5,
-] as const;
-
-const optimismKnownSpenders = [
-  uniswapV3SwapRouter02,
-  oneInchAggregationRouterV5,
-] as const;
-
-const baseKnownSpenders = [uniswapV3SwapRouter02] as const;
-
-const polygonKnownSpenders = [
-  uniswapV3SwapRouter02,
-  oneInchAggregationRouterV5,
-] as const;
-
-const bscKnownSpenders = [
-  {
-    address: "0x10ED43C718714eb63d5aA57B78B54704E256024E",
-    label: "PancakeSwap V2 Router",
-  },
-  {
-    address: "0x13f4EA83D0bd40E75C8222255bc855a974568Dd4",
-    label: "PancakeSwap V3 SmartRouter",
-  },
-  oneInchAggregationRouterV5,
-] as const;
-
-const chainKnownSpenders: Record<
-  number,
-  readonly { address: string; label: string }[]
-> = {
-  1: mainnetKnownSpenders,
-  10: optimismKnownSpenders,
-  56: bscKnownSpenders,
-  137: polygonKnownSpenders,
-  8453: baseKnownSpenders,
-  42161: arbitrumKnownSpenders,
+type TokenHistoryScan = {
+  tokenAddress: Address;
+  result: ApprovalHistoryScanResult;
 };
 
-/**
- * 错误信息提取 — 从异常对象获取可读错误消息
- * Error message extractor — obtain readable error message from exception object
- *
- * 统一将任意类型的错误对象转换为字符串消息，便于日志记录和返回。
- * Uniformly converts any type of error object to a string message for logging and responses.
- *
- * @param error - 任意类型的异常对象
- * @param error - Exception object of any type
- * @returns 错误消息字符串
- * @returns Error message string
- */
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
+type TokenCandidateCoverage = {
+  discoveredCandidateCount: number;
+  queriedDiscoveredCandidateCount: number;
+  spendersTruncated: boolean;
+};
 
-/**
- * 已知 Spender 字符串解析 — 将 "地址:标签" 格式解析为结构化对象
- * Known spender string parser — parse "address:label" format into structured object
- *
- * 从环境变量配置字符串中解析自定义已知 Spender，验证地址有效性后返回。
- * Parses custom known spenders from environment variable config strings, validating address format.
- *
- * @param value - 格式为 "0xAddress:Label" 的字符串
- * @param value - String in "0xAddress:Label" format
- * @returns 解析成功返回 KnownSpender 对象，失败返回 null
- * @returns KnownSpender object on success, null on failure
- */
-function parseKnownSpender(value: string): KnownSpender | null {
-  const [addressInput, ...labelParts] = value.split(":");
-  const label = labelParts.join(":").trim();
+type AllowanceMulticallResult =
+  | { status: "success"; result: unknown }
+  | { status: "failure"; error: unknown };
 
-  if (!isAddress(addressInput)) {
-    return null;
+async function mapInBatches<T, R>(
+  values: readonly T[],
+  concurrency: number,
+  mapper: (value: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+
+  for (let offset = 0; offset < values.length; offset += concurrency) {
+    results.push(
+      ...(await Promise.all(
+        values.slice(offset, offset + concurrency).map(mapper),
+      )),
+    );
   }
 
-  return {
-    address: getAddress(addressInput),
-    label: label || "Custom spender",
-  };
-}
-
-/**
- * 自定义已知 Spender 获取 — 从环境变量读取并解析配置
- * Custom known spender fetcher — read and parse config from environment variables
- *
- * 读取 APPROVAL_KNOWN_SPENDERS 环境变量，支持逗号分隔的多个 Spender 配置。
- * Reads the APPROVAL_KNOWN_SPENDERS env var, supporting comma-separated multiple spender configs.
- *
- * @returns 已验证格式的自定义 Spender 数组
- * @returns Array of validated custom spender objects
- */
-function getConfiguredKnownSpenders() {
-  const rawValue = process.env.APPROVAL_KNOWN_SPENDERS?.trim();
-
-  if (!rawValue) {
-    return [];
-  }
-
-  return rawValue
-    .split(",")
-    .map((item) => parseKnownSpender(item.trim()))
-    .filter((item): item is KnownSpender => item !== null);
-}
-
-/**
- * 已知 Spender 列表合并 — 整合内置和自定义 Spender 并去重
- * Known spender list merger — combine built-in and custom spenders with deduplication
- *
- * 根据指定链 ID 获取对应链的内置 Spender，合并通用 Spender 和自定义配置后去重。
- * Gets built-in chain-specific spenders by chain ID, merges with shared and custom configs, then deduplicates.
- *
- * @param chainId - 目标区块链链 ID
- * @param chainId - Target blockchain chain ID
- * @returns 去重后的完整已知 Spender 列表
- * @returns Deduplicated complete known spender list
- */
-function getKnownSpenders(chainId: number) {
-  const defaultSpenders: KnownSpender[] = [
-    ...sharedKnownSpenders,
-    ...(chainKnownSpenders[chainId] ?? []),
-  ].map((spender) => ({
-      address: getAddress(spender.address),
-      label: spender.label,
-    }));
-  const defaults = defaultSpenders.concat(getConfiguredKnownSpenders());
-  const deduped = new Map<string, KnownSpender>();
-
-  for (const spender of defaults) {
-    deduped.set(spender.address.toLowerCase(), spender);
-  }
-
-  return Array.from(deduped.values());
-}
-
-/**
- * 风险等级判定 — 根据授权额度数值计算风险等级
- * Risk level evaluator — calculate risk level from allowance value
- *
- * 风险评估规则：超过 uint256 最大值视为无限授权，格式化后数值 ≥100,000 视为高风险。
- * Risk rules: exceeding uint256 max = unlimited, formatted value ≥100,000 = high risk.
- *
- * @param allowance - 原始授权额度（bigint 类型）
- * @param allowance - Raw allowance value (bigint type)
- * @param formattedAllowance - 按 decimals 格式化后的数值
- * @param formattedAllowance - Formatted numeric value based on decimals
- * @returns 风险等级：unlimited / high / normal
- * @returns Risk level: unlimited / high / normal
- */
-function getRiskLevel(allowance: bigint, formattedAllowance: number) {
-  if (allowance >= unlimitedThreshold) {
-    return "unlimited" as const;
-  }
-
-  if (formattedAllowance >= 100_000) {
-    return "high" as const;
-  }
-
-  return "normal" as const;
-}
-
-/**
- * 风险原因描述 — 根据风险等级生成对应的人类可读说明
- * Risk reason generator — generate human-readable description based on risk level
- *
- * 为前端展示提供每种风险等级对应的说明文本，帮助用户理解潜在安全影响。
- * Provides descriptive text for each risk level to help users understand potential security impact.
- *
- * @param riskLevel - 风险等级枚举值
- * @param riskLevel - Risk level enum value
- * @returns 风险原因的英文描述文本
- * @returns English description text for risk reason
- */
-function getRiskReason(riskLevel: ApprovalRow["riskLevel"]) {
-  if (riskLevel === "unlimited") {
-    return "Unlimited allowance can drain this token if the spender is compromised.";
-  }
-
-  if (riskLevel === "high") {
-    return "Large allowance should be reviewed and reduced when no longer needed.";
-  }
-
-  return "Allowance is bounded and below the current high-risk threshold.";
-}
-
-/**
- * 授权检查错误规范化 — 将异常转换为统一的 API 错误响应格式
- * Approval check error normalizer — convert exceptions into unified API error response format
- *
- * 根据错误消息内容识别常见错误类型（Alchemy 未配置、链不支持、通用失败）并映射状态码。
- * Identifies common error types (Alchemy not configured, unsupported chain, general failure) from error messages and maps status codes.
- *
- * @param error - 捕获的异常对象
- * @param error - Caught exception object
- * @returns 包含状态码、错误代码、消息和提示的标准化错误对象
- * @returns Standardized error object with status, code, message, and hint
- */
-function normalizeApprovalError(error: unknown) {
-  const message = getErrorMessage(error);
-
-  if (/ALCHEMY_.*required/i.test(message)) {
-    return {
-      status: 503,
-      code: "ALCHEMY_RPC_NOT_CONFIGURED",
-      message: "Alchemy RPC is required for approval risk checks.",
-      hint: message,
-    };
-  }
-
-  if (/unsupported alchemy token chain/i.test(message)) {
-    return {
-      status: 400,
-      code: "UNSUPPORTED_CHAIN",
-      message: "Approval checks are not enabled for this chain.",
-      hint: "Use Ethereum, Sepolia, Base, or Arbitrum for the MVP demo.",
-    };
-  }
-
-  return {
-    status: 502,
-    code: "APPROVAL_CHECK_FAILED",
-    message: "Failed to check token allowances.",
-    hint: "Check the configured Alchemy RPC URL and provider quota.",
-  };
+  return results;
 }
 
 /**
@@ -327,7 +129,7 @@ function normalizeApprovalError(error: unknown) {
  * 查询参数：
  * Query parameters:
  *  - chainId: 目标链 ID（必填，必须是 Alchemy 支持的链）
- *  - chainId: Target chain ID (required, must be Alchemy-supported chain)
+ *  - chainId: Target blockchain ID (required, must be Alchemy-supported chain)
  *
  * 返回内容：
  * Response content:
@@ -345,7 +147,7 @@ function normalizeApprovalError(error: unknown) {
  * @returns 授权风险检查结果 JSON 或标准化错误响应
  * @returns Approval risk check result JSON or standardized error response
  */
-export async function GET(request: Request, { params }: RouteContext) {
+export async function GET(request: Request, { params }: ApprovalsRouteContext) {
   const requestId = createRequestId();
   const { address: addressInput } = await params;
 
@@ -363,19 +165,176 @@ export async function GET(request: Request, { params }: RouteContext) {
 
   try {
     const url = new URL(request.url);
+    const modeInput = url.searchParams.get("mode") ?? "known";
+
+    if (modeInput !== "known" && modeInput !== "history") {
+      return apiError(
+        {
+          code: "INVALID_APPROVAL_SCAN_MODE",
+          message: "Invalid approval scan mode.",
+          hint: "Use mode=known or mode=history.",
+          requestId,
+        },
+        400,
+      );
+    }
+
+    const scanMode: ApprovalScanMode = modeInput;
+
+    if (scanMode === "history") {
+      const access = await authorizeApprovalHistoryRequest(request);
+
+      if (!access.allowed) {
+        return apiError(
+          {
+            code: access.code,
+            message: access.message,
+            requestId,
+          },
+          access.status,
+        );
+      }
+
+      const rateLimit = await checkApprovalHistoryRateLimit(access.principal);
+
+      if (!rateLimit.allowed) {
+        if (rateLimit.reason === "unavailable") {
+          return apiError(
+            {
+              code: "APPROVAL_HISTORY_RATE_LIMIT_UNAVAILABLE",
+              message: "Approval history scans are temporarily unavailable.",
+              hint: "Retry after the shared rate limiter is available.",
+              requestId,
+            },
+            503,
+          );
+        }
+
+        const response = apiError(
+          {
+            code: "APPROVAL_HISTORY_RATE_LIMITED",
+            message: "Too many approval history scans.",
+            hint: "Retry after the current rate-limit window resets.",
+            requestId,
+          },
+          429,
+        );
+        response.headers.set(
+          "Retry-After",
+          rateLimit.retryAfterSeconds.toString(),
+        );
+        return response;
+      }
+    }
+
     const chainId = assertAlchemySupportedChainId(url.searchParams.get("chainId"));
     const owner = getAddress(addressInput);
     const chainConfig = getAlchemyChainConfig(chainId);
     const publicClient = getAlchemyPublicClient(chainId);
     const knownSpenders = getKnownSpenders(chainId);
+
     const tokens = await getAlchemyTokenBalances({
       address: owner,
       chainId,
-      maxTokens: Number.isFinite(maxApprovalTokens) ? maxApprovalTokens : 25,
+      maxTokens: getMaxApprovalTokens(),
     });
 
+    const historyConfig =
+      scanMode === "history" ? getApprovalHistoryConfig() : null;
+    let historyScans: TokenHistoryScan[] = [];
+    let historyFromBlock = BigInt(0);
+    let historySafeHead = BigInt(0);
+
+    if (historyConfig) {
+      const currentBlock = await publicClient.getBlockNumber();
+      const confirmations = BigInt(historyConfig.confirmations);
+      historySafeHead =
+        currentBlock > confirmations
+          ? currentBlock - confirmations
+          : BigInt(0);
+      const lookbackBlocks = BigInt(historyConfig.lookbackBlocks);
+      historyFromBlock =
+        historySafeHead + BigInt(1) >= lookbackBlocks
+          ? historySafeHead - lookbackBlocks + BigInt(1)
+          : BigInt(0);
+      const historyTokens = tokens.slice(0, historyConfig.maxTokens);
+
+      historyScans = await mapInBatches(
+        historyTokens,
+        historyConfig.tokenConcurrency,
+        async (token) => ({
+          tokenAddress: token.contractAddress,
+          result: await scanApprovalHistory(
+            publicClient,
+            token.contractAddress,
+            owner,
+            historyFromBlock,
+            historySafeHead,
+            {
+              initialChunkBlocks: historyConfig.initialChunkBlocks,
+              minChunkBlocks: historyConfig.minChunkBlocks,
+              maxChunkBlocks: historyConfig.maxChunkBlocks,
+              maxRetries: historyConfig.maxRetries,
+              maxSpenders: historyConfig.maxSpendersPerToken,
+            },
+          ),
+        }),
+      );
+    }
+
+    const historyScanByToken = new Map(
+      historyScans.map((scan) => [scan.tokenAddress.toLowerCase(), scan.result]),
+    );
+    const candidateCoverageByToken = new Map<string, TokenCandidateCoverage>();
+    const completedTokenBlocks = historyScans.map(
+      (scan) => scan.result.completedThroughBlock,
+    );
+    const historyCompletedThroughBlock =
+      completedTokenBlocks.length === 0 ||
+      completedTokenBlocks.some((block) => block === null)
+        ? null
+        : (completedTokenBlocks as bigint[]).reduce((lowest, block) =>
+            block < lowest ? block : lowest,
+          );
+
     const allowanceCalls = tokens.flatMap((token) =>
-      knownSpenders.map((spender) => ({
+      (() => {
+        const spenders = new Map(
+          knownSpenders.map((spender) => [spender.address.toLowerCase(), spender]),
+        );
+        const historyScan = historyScanByToken.get(
+          token.contractAddress.toLowerCase(),
+        );
+        const discoveredCandidates = new Map<string, Address>();
+
+        for (const spenderAddress of historyScan?.spenders ?? []) {
+          const spender = getAddress(spenderAddress);
+          const key = spender.toLowerCase();
+
+          if (!spenders.has(key)) {
+            discoveredCandidates.set(key, spender);
+          }
+        }
+
+        const queriedCandidates = Array.from(discoveredCandidates.values());
+
+        for (const spender of queriedCandidates) {
+          spenders.set(spender.toLowerCase(), {
+            address: spender,
+            label: "Unknown spender",
+          });
+        }
+
+        if (historyScan) {
+          candidateCoverageByToken.set(token.contractAddress.toLowerCase(), {
+            discoveredCandidateCount: discoveredCandidates.size,
+            queriedDiscoveredCandidateCount: queriedCandidates.length,
+            spendersTruncated: historyScan.spendersTruncated,
+          });
+        }
+
+        return Array.from(spenders.values());
+      })().map((spender) => ({
         token,
         spender,
         contract: {
@@ -387,10 +346,40 @@ export async function GET(request: Request, { params }: RouteContext) {
       })),
     );
 
-    const allowanceResults = await publicClient.multicall({
-      contracts: allowanceCalls.map((call) => call.contract),
-      allowFailure: true,
-    });
+    const allowanceResults = await (async (): Promise<
+      AllowanceMulticallResult[]
+    > => {
+      if (allowanceCalls.length === 0) {
+        return [];
+      }
+
+      if (!historyConfig) {
+        return (await publicClient.multicall({
+          contracts: allowanceCalls.map((call) => call.contract),
+          allowFailure: true,
+        })) as AllowanceMulticallResult[];
+      }
+
+      const results: AllowanceMulticallResult[] = [];
+
+      for (
+        let offset = 0;
+        offset < allowanceCalls.length;
+        offset += historyConfig.allowanceBatchSize
+      ) {
+        const batch = allowanceCalls.slice(
+          offset,
+          offset + historyConfig.allowanceBatchSize,
+        );
+        const batchResults = await publicClient.multicall({
+          contracts: batch.map((call) => call.contract),
+          allowFailure: true,
+        });
+        results.push(...(batchResults as AllowanceMulticallResult[]));
+      }
+
+      return results;
+    })();
 
     const rows = allowanceCalls
       .map((call, index) => {
@@ -438,12 +427,110 @@ export async function GET(request: Request, { params }: RouteContext) {
       requestId,
       address: owner,
       chainId,
+      scanMode,
       network: chainConfig.chain.name,
-      source: "alchemy_token_balances+known_spenders+allowance",
+      source:
+        scanMode === "history"
+          ? "alchemy_token_balances+approval_logs+known_spenders+allowance"
+          : "alchemy_token_balances+known_spenders+allowance",
       coverageNotice:
-        "MVP checks current allowances for tokens with non-zero balances against configured known spenders. It is not a full historical approval index.",
+        scanMode === "history"
+          ? "Historical discovery checks current allowances for current non-zero balance tokens using configured known spenders and bounded Approval logs. Coverage is limited to the reported block range."
+          : "MVP checks current allowances for tokens with non-zero balances against configured known spenders. It is not a full historical approval index.",
       scannedTokens: tokens.length,
       checkedSpenders: knownSpenders,
+      checkedKnownSpenders: knownSpenders,
+      ...(historyConfig
+        ? {
+            historyCoverage: {
+              status:
+                historyScans.some(
+                  (scan) => scan.result.status === "partial",
+                ) ||
+                tokens.length > historyConfig.maxTokens ||
+                Array.from(candidateCoverageByToken.values()).some(
+                  (coverage) => coverage.spendersTruncated,
+                )
+                ? "partial"
+                : "complete",
+              requestedRange: {
+                fromBlock: historyFromBlock.toString(),
+                toBlock: historySafeHead.toString(),
+              },
+              safeHead: historySafeHead.toString(),
+              completedThroughBlock:
+                historyCompletedThroughBlock?.toString() ?? null,
+              scannedTokenCount: historyScans.length,
+              cappedTokenCount: Math.max(
+                0,
+                tokens.length - historyConfig.maxTokens,
+              ),
+              discoveredTokenSpenderPairCount: historyScans.reduce(
+                (count, scan) => count + scan.result.spenders.length,
+                0,
+              ),
+              discoveredCandidateCount: Array.from(
+                candidateCoverageByToken.values(),
+              ).reduce(
+                (count, coverage) =>
+                  count + coverage.discoveredCandidateCount,
+                0,
+              ),
+              queriedDiscoveredCandidateCount: Array.from(
+                candidateCoverageByToken.values(),
+              ).reduce(
+                (count, coverage) =>
+                  count + coverage.queriedDiscoveredCandidateCount,
+                0,
+              ),
+              spendersTruncated: Array.from(
+                candidateCoverageByToken.values(),
+              ).some((coverage) => coverage.spendersTruncated),
+              completedTokenCount: historyScans.filter(
+                (scan) => scan.result.status === "complete",
+              ).length,
+              partialTokenCount: historyScans.filter(
+                (scan) => scan.result.status === "partial",
+              ).length,
+              tokens: historyScans.map((scan) => ({
+                ...(() => {
+                  const coverage = candidateCoverageByToken.get(
+                    scan.tokenAddress.toLowerCase(),
+                  ) ?? {
+                    discoveredCandidateCount: 0,
+                    queriedDiscoveredCandidateCount: 0,
+                    spendersTruncated: false,
+                  };
+
+                  return {
+                    ...coverage,
+                    candidateTruncated: coverage.spendersTruncated,
+                  };
+                })(),
+                tokenAddress: scan.tokenAddress,
+                status: scan.result.status,
+                requestedRange: {
+                  fromBlock: scan.result.requestedFromBlock.toString(),
+                  toBlock: scan.result.requestedToBlock.toString(),
+                },
+                completedThroughBlock:
+                  scan.result.completedThroughBlock?.toString() ?? null,
+                discoveredSpenderCount: scan.result.spenders.length,
+                error: scan.result.error
+                  ? {
+                      code: scan.result.error.code,
+                      message: scan.result.error.message,
+                      failedFromBlock:
+                        scan.result.error.failedFromBlock.toString(),
+                      failedToBlock:
+                        scan.result.error.failedToBlock.toString(),
+                      attempts: scan.result.error.attempts,
+                    }
+                  : null,
+              })),
+            },
+          }
+        : {}),
       approvals: rows,
       summary: {
         total: rows.length,
@@ -459,7 +546,6 @@ export async function GET(request: Request, { params }: RouteContext) {
       requestId,
       address: addressInput,
       code: normalizedError.code,
-      message: getErrorMessage(error),
     });
 
     return apiError(
