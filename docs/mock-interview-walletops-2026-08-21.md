@@ -1,7 +1,7 @@
 # WalletOps Console 模拟面试记录
 
 > 日期：2026-08-21  
-> 代码基准：`feature/abi-contract-panel` / `c2edec4`  
+> 当前复核基准：`feature/abi-contract-panel` / `23b6220`（2026-09-16）
 > 记录范围：面试官问题、我的原回答、评分、主要问题、参考答案和记忆点。参考答案只使用当前源码能够证明的能力。
 
 ## 第 1 题：请介绍一下 WalletOps Console 项目
@@ -458,3 +458,278 @@ RainbowKit、wagmi 和 viem 在你的项目里分别负责什么？
 ### 记忆点
 
 RainbowKit 管界面，wagmi 管 React 状态和 Hooks，viem 管底层 EVM/RPC。
+
+---
+
+## 第 13 题：Revoke 从点击到链上确认的完整流程
+
+### 面试官问题
+
+用户点击 Revoke 后，从页面发起操作到链上确认，完整流程是什么？
+
+### 我的原回答
+
+> 点击后，签名，广播，消耗 gas，上链 。
+
+### 评分
+
+6.5 / 10
+
+### 回答亮点
+
+- 正确说出了写交易的核心阶段：钱包签名、广播、支付 Gas 和链上执行。
+- 已经能区分 Revoke 是写操作，不是普通的 RPC 读取。
+
+### 主要问题
+
+- 没说明页面具体构造了 Token 合约的 `approve(spender, 0)` 调用。
+- 没说明 wagmi 会先请求连接钱包确认，用户可以拒绝签名；拒签时不会广播，也不会消耗 Gas。
+- 拿到交易哈希只代表交易已提交，不等于执行成功，还要等待 transaction receipt 并检查执行状态。
+- 已广播且最终执行 revert 的交易通常仍然消耗 Gas。
+- 当前代码会显示 `Revoking...`、等待 receipt 后显示 `Submitted`，但没有根据 receipt status 展示明确的成功/失败状态，也没有在成功后自动重新扫描 allowance，面试时不能夸大。
+
+### 项目代码证据
+
+- `app/(dashboard)/dashboard/approvals/page.tsx` 的 `handleRevoke` 调用 wagmi `writeContractAsync`。
+- 合约地址是当前 ERC20 Token，函数为 `approve`，参数为 `[spender, 0n]`，并携带目标 `chainId`。
+- `writeContractAsync` 返回的哈希交给 `useWaitForTransactionReceipt` 等待链上回执。
+- 等待期间按钮会被禁用并显示 `Revoking...`。
+
+### 参考答案
+
+> 用户点击 Revoke 后，页面会通过 wagmi 的 `writeContractAsync` 构造一笔发给 Token 合约的交易，调用 `approve(spender, 0)`。wagmi 和 viem 会根据 ERC20 ABI 编码 calldata，然后唤起连接的钱包，让用户确认账户、目标网络和预计 Gas 并签名。
+>
+> 用户确认后，钱包把签名交易广播到对应网络，并返回 transaction hash。拿到 hash 只代表交易提交了，所以页面继续通过 `useWaitForTransactionReceipt` 等待回执。只有 receipt 表示执行成功，Token 合约中的 allowance 才真正变成 0；如果用户拒签就不会广播和花 Gas，如果交易广播后执行 revert，通常仍然需要支付 Gas。
+>
+> 当前项目已经实现提交、等待回执和按钮 pending 状态，但还应该补充 receipt 成功/失败提示，并在成功后重新扫描 allowance。
+
+### 记忆点
+
+点击时构造交易，钱包负责签名，RPC 负责广播，receipt 才确认结果。
+
+---
+
+## 第 14 题：Transaction hash 是否代表 Revoke 成功
+
+### 面试官问题
+
+拿到 transaction hash，是不是就说明 Revoke 已经成功？为什么？
+
+### 我的原回答
+
+> 因为 经过用户确认 gas 签名之后，钱包交易广播上链，返回的hash 的时候就已经花费了 gas  只有等 receipt 成功的时候 才表示 执行成功
+
+### 评分
+
+8 / 10
+
+### 回答亮点
+
+- 正确区分了 transaction hash 和 transaction receipt。
+- 正确指出只有 receipt 显示执行成功，才能确认交易没有 revert。
+- 已经理解交易会经历签名、广播和链上执行几个不同阶段。
+
+### 主要问题
+
+- “返回 hash 时已经花费 Gas”不准确。hash 只表示签名交易已经提交；交易可能继续 pending，也可能被丢弃或替换，未被打包的交易不会在链上结算 Gas。
+- 交易被区块打包并执行时才结算 Gas；即使 receipt status 为失败，已经执行消耗的 Gas 通常仍需支付。
+- 产品层最好在 receipt 成功后重新读取 allowance，确认它确实已经变为 0，而不只依赖按钮状态。
+
+### 参考答案
+
+> 不是。transaction hash 只表示钱包已经把签名交易提交到网络，交易可能还在 pending，也可能被替换、丢弃或者最终执行 revert，所以拿到 hash 不能代表 Revoke 成功。
+>
+> 前端还要用 hash 等待 transaction receipt，并检查 receipt 的 status。只有状态成功，才能说明这笔 `approve(spender, 0)` 没有在 EVM 执行时 revert。Gas 也不是签名或返回 hash 时就完成扣费，而是交易被打包执行后结算；即使执行失败，通常也会消耗已经使用的 Gas。产品层还可以在成功后重新读取 allowance，确认它确实变成了 0。
+
+### 记忆点
+
+Hash 是提交凭证，receipt 是执行结果；签名不扣 Gas，打包执行才结算。
+
+---
+
+## 第 15 题：为什么扫描走服务端，Revoke 必须走用户钱包
+
+### 面试官问题
+
+为什么 allowance 扫描可以走 Next.js 服务端，而 Revoke 不能由服务端代替用户发交易？
+
+### 我的原回答
+
+> 因为 revoke 是直接与钱包交互的
+
+### 评分
+
+5.5 / 10
+
+### 回答亮点
+
+- 正确意识到 Revoke 必须经过用户钱包，而不是普通的服务端 RPC 查询。
+- 抓到了读操作和钱包写交易存在不同链路。
+
+### 主要问题
+
+- “与钱包交互”描述的是现象，没有解释必须由钱包完成的权限原因。
+- allowance 扫描是公开只读的 `eth_call`，任何人知道 owner、Token 和 spender 后都能查询，不需要 owner 签名，也不消耗 Gas。
+- Revoke 实际调用 Token 的 `approve(spender, 0)` 修改链上状态；ERC20 合约以调用者 `msg.sender` 作为 owner，所以必须由原 owner 的私钥签名。
+- 服务端只有 Alchemy RPC 凭证，没有用户私钥，也不应该托管用户私钥。即使服务端使用自己的账户发交易，改变的也只会是服务端账户自己的 allowance，而不是被扫描钱包的 allowance。
+
+### 参考答案
+
+> allowance 扫描本质上是公开的只读调用。服务端只要知道 owner、Token 和 spender，就可以通过 Alchemy RPC 执行 `eth_call`，读取合约当前状态，不需要 owner 签名，也不会消耗 Gas，所以放在 Next.js API 里还能保护 Alchemy API Key。
+>
+> Revoke 则是写操作，实际调用 Token 合约的 `approve(spender, 0)`。ERC20 合约会把这次授权记录到 `allowance[msg.sender][spender]`，因此交易必须由被扫描地址对应的 owner 私钥签名。服务端没有也不应该保存用户私钥，所以只能构造业务参数，最终必须唤起用户钱包签名并支付 Gas。
+
+### 记忆点
+
+服务端可以替任何地址查，但不能替任何地址签；approve 的 owner 是 `msg.sender`。
+
+### 现场追问：底层是怎么实现的
+
+> 所以这个底层是怎么现实的呢？
+
+ERC20 合约内部可以把授权关系理解为一张二维表：第一层 key 是 owner，第二层 key 是 spender，值是可使用额度。
+
+- 查询时调用 `allowance(owner, spender)`。owner 和 spender 都是显式参数，所以任何人都可以把目标地址传进去。项目服务端使用 viem 编码这次调用，通过 Alchemy 发出 `eth_call`；节点只是在当前区块状态上模拟执行并返回数值，不产生正式交易，不需要签名，也不结算 Gas。
+- 修改时调用 `approve(spender, amount)`。这个函数只有 spender 和 amount 参数，没有 owner 参数。Token 合约会把调用者 `msg.sender` 当成 owner，效果相当于把 `allowances[msg.sender][spender]` 改成 amount。
+- 钱包签名的作用就是证明调用者身份。钱包用 owner 的私钥签名交易，节点根据签名恢复发送者地址，验证 nonce、链和余额后，把这个地址作为 EVM 执行期间的 `msg.sender`。
+- Revoke 传入的 amount 是 0，所以成功执行后写入的是 `allowances[msg.sender][spender] = 0`。如果服务端改用自己的私钥签名，`msg.sender` 就是服务端地址，只能修改服务端地址自己的 allowance。
+
+最短记忆方式：
+
+查询函数把 owner 当参数，所以谁都能查；修改函数不接收 owner，只信签名恢复出的 `msg.sender`。
+
+---
+
+## 专题补充：Token 合约、ERC-20 ABI 与前端交互链路
+
+### 现场问题
+
+> 我这些对 Token 的操作，是不是都是对所谓合约的操作？Token 合约代码是不是有固定协议和固定函数？前端怎么拿到 ABI，再和合约交互？
+
+### 先建立结论
+
+在 EVM 链上，ERC-20 Token 通常就是一个部署在特定地址上的智能合约。余额、授权额度等状态由这个合约保存，`transfer`、`approve`、`allowance` 等操作都是在调用它。
+
+但需要区分：
+
+- 原生 ETH 不是 ERC-20 合约 Token，普通 ETH 转账不使用 ERC-20 ABI。
+- NFT 使用 ERC-721 或 ERC-1155 等不同标准，函数和授权模型也不同。
+- ERC-20 合约的完整代码不要求完全一样；标准统一的是对外接口和行为约定，具体实现可以增加 mint、burn、permit、黑名单、手续费等能力，也可能使用代理合约。
+
+### ERC-20 约定了什么
+
+ERC-20 的核心函数包括：
+
+- `totalSupply()`：总供应量；
+- `balanceOf(account)`：账户余额；
+- `transfer(to, amount)`：转出自己的 Token；
+- `allowance(owner, spender)`：读取授权额度；
+- `approve(spender, amount)`：设置授权额度；
+- `transferFrom(from, to, amount)`：由被授权者代扣。
+
+核心事件是 `Transfer` 和 `Approval`。`name`、`symbol`、`decimals` 在原始 ERC-20 规范中属于可选元数据函数，只是绝大多数现代 Token 都会实现。现实中还存在返回类型、元数据或授权行为不完全标准的旧 Token、垃圾 Token 和代理 Token，所以调用仍可能 revert 或解码失败。
+
+### ABI 到底是什么
+
+ABI 不是合约代码，也不是从链上执行权限中生成的东西。它是一份接口说明，告诉前端：
+
+- 有哪些函数和事件；
+- 函数参数及返回值的类型；
+- 函数是只读还是写入；
+- 数据应该怎样编码和解码。
+
+前端发起合约交互至少需要五样东西：目标链、合约地址、ABI、函数名和参数。合约地址回答“调用哪个合约”，ABI 回答“怎样把函数和参数编码成 EVM 能理解的数据”。
+
+### ABI 从哪里来
+
+普通链上合约不会提供一个通用的 `getAbi()` 方法。链上主要保存 bytecode 和 state，不保证保存源码或一份可直接下载的 JSON ABI。
+
+- 标准 ERC-20：前端直接使用一份已知的通用 ERC-20 ABI，不需要每个 Token 下载一次。本项目使用 viem 内置的 `erc20Abi`。
+- 自己开发的合约：Solidity 编译产物会生成 ABI，前端可以导入 artifact，或通过 Wagmi CLI、TypeChain 等工具生成类型。
+- 第三方自定义合约：从官方仓库、官方 SDK，或者 Etherscan 等区块浏览器上的已验证合约获取 ABI。
+- 未验证合约：可以看到 bytecode 和函数 selector，但通常不能可靠还原完整 ABI；不应该随便猜测自定义接口。
+
+完整 ABI 也不是必需的。只要要调用 `allowance`，使用只包含 `allowance` 的最小 ABI 就足够；本项目为了方便直接使用 viem 完整的标准 `erc20Abi`。
+
+### 本项目读取 allowance 的真实链路
+
+1. Alchemy 的 `alchemy_getTokenBalances` 返回钱包持有的 ERC-20 合约地址和余额；`alchemy_getTokenMetadata` 返回 name、symbol、decimals 等元数据。它们没有向项目返回 Token 的完整 ABI。
+2. Route Handler 已经从 viem 导入 `erc20Abi`，把 `token.contractAddress`、`allowance`、`owner` 和 `spender` 组装成调用描述。
+3. viem 根据 ABI 编码 calldata。`allowance(address,address)` 的函数 selector 是 `0xdd62ed3e`，后面跟 ABI 编码后的 owner 和 spender。
+4. 当前项目使用 `publicClient.multicall`，所以一次外层 `eth_call` 先进入 Multicall3，再由 Multicall3 对多个 Token 合约执行子调用。
+5. Alchemy 节点根据目标地址找到合约 bytecode，在当前区块状态上用 EVM 模拟执行。因为是 `eth_call`，不会生成正式交易，也不修改状态。
+6. 节点返回 ABI 编码的十六进制结果，viem 根据 ABI 把它解码成 `bigint`；项目再结合 decimals 格式化和风险分级。
+
+可以压缩为：
+
+`Token 地址 + ERC-20 ABI + allowance 参数` → viem 编码 → Multicall3 / `eth_call` → Token 合约执行 → 返回十六进制 → viem 解码 → 页面展示。
+
+### 本项目写入 Revoke 的真实链路
+
+1. 页面拿到风险记录中的 Token 地址和 spender。
+2. `writeContractAsync` 使用同一份 `erc20Abi`，选择 `approve`，参数为 `[spender, 0]`。
+3. viem 编码 calldata；`approve(address,uint256)` 的 selector 是 `0x095ea7b3`，后面跟 spender 和 0。
+4. wagmi 把交易请求交给连接的钱包；钱包展示目标链、Token 合约、Gas 等信息，由 owner 私钥签名。
+5. 钱包广播交易，节点从签名恢复发送者地址，EVM 执行 Token 合约，并把该地址作为 `msg.sender`。
+6. Token 合约把这个 owner 对 spender 的 allowance 改为 0，随后前端等待 transaction receipt。
+
+可以压缩为：
+
+`Token 地址 + ERC-20 ABI + approve(spender, 0)` → viem 编码 → wagmi 请求钱包 → owner 签名 → 广播 → Token 合约修改状态 → receipt。
+
+### ABI 不等于调用一定成功
+
+ABI 只是告诉前端“按什么格式说话”，并不会证明目标地址真的实现了这个函数。调用还可能因为以下原因失败：
+
+- 地址或链选错；
+- 合约不是 ERC-20；
+- Token 是不标准实现，返回值类型与 ABI 不一致；
+- 合约逻辑主动 revert；
+- RPC 超时或限流；
+- 代理合约或 implementation 已升级，实际接口发生变化。
+
+这也是本项目的 allowance 扫描使用 `multicall({ allowFailure: true })` 的原因：一项 ABI 调用失败时，过滤该项，不让整个扫描一起失败。
+
+### 最短记忆方式
+
+地址告诉前端“合约在哪里”，ABI 告诉前端“怎么说话”，viem 负责编解码，RPC 把请求送给节点，EVM 执行合约；读操作直接模拟，写操作还需要钱包签名。
+
+---
+
+## 第 16 题：为什么标准 ERC-20 ABI 可以复用
+
+### 面试官问题
+
+你项目里拿到一个 Token 合约地址后，为什么可以直接使用 viem 的 `erc20Abi` 调用 `allowance`，而不需要先从链上获取这个 Token 的完整 ABI？
+
+### 我的原回答
+
+> 因为这个是个有 erc-20 的协议，基本上 token 都有这个函数，所以直接通过这个函数就可以调用
+
+### 评分
+
+7 / 10
+
+### 回答亮点
+
+- 抓住了核心：ERC-20 是标准接口，符合标准的 Token 会暴露统一签名的 `allowance` 函数。
+- 已经理解标准 ABI 可以在多个 ERC-20 Token 合约地址之间复用，不需要为每个 Token 下载一份完整 ABI。
+
+### 主要问题
+
+- “基本上 Token 都有”范围过大。准确说法是“遵循 ERC-20 的 EVM 同质化 Token”；原生 ETH、ERC-721、ERC-1155 和非标准 Token 不适用。
+- 不是“直接通过这个函数”就完成调用。项目仍然需要 Token 所在链、合约地址、本地 `erc20Abi`、函数名和 owner/spender 参数，再由 viem 编码、RPC 传输和节点执行。
+- 完整 ABI 不是必要条件，只包含 `allowance(address,address)` 的最小 ABI 也足够。
+- 本地 ABI 只说明预期接口，不证明目标地址一定兼容；非标准 Token 仍可能 revert 或解码失败，因此项目用 `allowFailure: true` 隔离单项失败。
+
+### 参考答案
+
+> 因为这个项目处理的是 ERC-20 Token。ERC-20 标准已经约定了 `allowance(address owner, address spender)` 的函数名、参数类型和返回值，所以前端可以事先使用 viem 提供的通用 `erc20Abi`，不需要从每个 Token 合约重新下载完整 ABI。
+>
+> Alchemy 给项目的是 Token 合约地址和元数据。项目把合约地址、本地 `erc20Abi`、`allowance` 函数名以及 owner、spender 参数交给 viem，viem 编码 calldata，再通过 multicall 和 `eth_call` 让节点执行，最后按 ABI 解码成 bigint。实际上只包含 `allowance` 的最小 ABI 也能完成这次读取。
+>
+> 但这只适用于兼容 ERC-20 的合约。地址或链错误、非标准 Token、返回类型不一致都可能导致失败，所以当前扫描通过 `allowFailure: true` 过滤单项异常。
+
+### 记忆点
+
+ERC-20 统一接口，所以 ABI 可以复用；ABI 负责描述，不负责保证目标合约一定兼容。

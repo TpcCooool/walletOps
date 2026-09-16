@@ -18,7 +18,7 @@ app/
     dashboard/
       layout.tsx                   # DashboardShell wrapper
       page.tsx                     # /dashboard — Overview
-      approvals/page.tsx           # /dashboard/approvals — scan + revoke
+      approvals/page.tsx           # /dashboard/approvals — known/history scan + coverage + revoke
       wallets/page.tsx             # /dashboard/wallets — watchlist
       tokens/page.tsx              # /dashboard/tokens — ERC20 portfolio
       transactions/page.tsx        # /dashboard/transactions — recent activity
@@ -29,7 +29,7 @@ app/
     watchlist/route.ts             # Supabase / local in-memory watchlist
     watchlist/[address]/route.ts
     wallets/[address]/tokens/route.ts       # Alchemy token balances
-    wallets/[address]/approvals/route.ts    # allowance scan + risk scoring (multicall)
+    wallets/[address]/approvals/route.ts    # known/history candidates + current allowance
     wallets/[address]/transactions/route.ts # recent transfers
 
 components/
@@ -42,6 +42,10 @@ config/
 
 lib/
   alchemy-token-api.ts             # Alchemy network mapping + token/allowance helpers
+  approval-helpers.ts              # known spender registry, risk and error contracts
+  approval-history-scanner.ts      # adaptive log chunks, retry and partial coverage
+  approval-history-access.ts       # history-only auth and local/Supabase rate limits
+  approval-ui.ts                   # single-wallet history target + revoke owner/chain guards
   chains.ts                        # Supported chains, explorer URLs, native symbols
   token-risk.ts                    # Spam / phishing token risk heuristics
   format.ts                        # Display formatting helpers
@@ -52,12 +56,22 @@ lib/
 
 hooks/
   use-is-client.ts                 # Guards wagmi hooks during SSR/hydration
+
+supabase/migrations/
+  20260825194046_approval_history_rate_limit.sql
+                                    # Atomic shared history rate limit for authenticated users
+
+tests/
+  api/wallets-approvals-route.test.ts # known/history Route Handler contracts
+  lib/approval-ui.test.ts             # single-wallet history + revoke safety guards
 ```
 
 ## Page ownership
 
 - `dashboard` (Overview): network stats + Approval Risk hero + quick actions.
-- `approvals`: chain selector, allowance risk table, one-click revoke, tx tracking.
+- `approvals`: automatic L1 known-spender scan, explicit bounded L2 discovery,
+  per-wallet coverage status, owner/chain-gated revoke, and tx tracking. History
+  runs for one wallet per user action so the shared per-user limit is coherent.
 - `wallets`: watchlist management and native balances.
 - `tokens`: aggregated ERC20 balances across watched wallets.
 - `transactions`: recent watched-wallet activity.
@@ -66,8 +80,15 @@ hooks/
 ## Real APIs
 
 - `GET /api/wallets/[address]/tokens?chainId=` — Alchemy ERC20 balances + metadata + spam/phishing risk scoring.
-- `GET /api/wallets/[address]/approvals?chainId=` — current `allowance()` values for
-  held tokens against the configured known-spender list, risk-scored, via a single
-  `multicall` so non-standard tokens and rate limits don't fail the whole scan.
+- `GET /api/wallets/[address]/approvals?chainId=&mode=known` — default current
+  `allowance()` values for held tokens against the configured known-spender list.
+- `GET /api/wallets/[address]/approvals?chainId=&mode=history` — authenticated,
+  rate-limited bounded Approval-log discovery for current held tokens, followed by
+  batched current `allowance()` confirmation and complete/partial coverage metadata.
 - `GET /api/wallets/[address]/transactions?chainId=` — recent transfers.
 - `GET /api/watchlist` + `POST` / `DELETE` / `PATCH /[address]` — watchlist CRUD.
+
+The history Route Handler is still request-scoped L2. It does not persist event
+checkpoints or replace the future L3 indexer/worker architecture. Local admin
+rate limiting is process-local for development; authenticated Supabase users use
+the migration-backed atomic RPC so multiple server instances share one limit.
